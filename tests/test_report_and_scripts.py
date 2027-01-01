@@ -57,12 +57,12 @@ def test_the_page_is_well_formed_and_complete(python_page):
     outline.feed(page)
     assert outline.problems == [] and outline.open == []
     assert outline.count["svg"] == 16  # eight charts, each drawn for a wide page and a narrow one
-    assert outline.count["details"] == 6  # every chart of results has its table underneath
+    assert outline.count["details"] == 7  # every chart of results has its table underneath, and so do the evaluation tiles
     assert "None" not in page and ">nan<" not in page.lower() and "n/a" not in page
     assert text.money(facts["by_decision"]["net"]) in page and "trades match NinjaTrader" in page
     assert "http://" not in page and "https://" not in page  # nothing is fetched from anywhere
     for heading in ("Net by number in the day", "One account, under day rules", "The same entries with other targets and stops", "How far trades went",
-                    "Entry conditions", "The same decisions drawn again at random"):
+                    "Entry conditions", "The same decisions drawn again at random", "Evaluation rules"):
         assert f"<h2>{heading}</h2>" in page
 
 

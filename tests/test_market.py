@@ -154,6 +154,52 @@ def test_day_rules_and_monte_carlo_are_the_same_in_both(sample_run):
     assert paths.count() == 2000 and paths.where("deepest_fall < 0").count() == 0 and {r["outcome"] for r in paths.select("outcome").distinct().collect()} <= {"passed", "failed", "neither"}
 
 
+def test_each_account_against_its_evaluation_rules_is_the_same_in_both(spark, sample_run):
+    import dataclasses
+
+    ours = {a["account"]: a["evaluation"] for a in sample_run["spark_facts"]["account_table"]}
+    theirs = {a["account"]: a["evaluation"] for a in sample_run["python_facts"]["account_table"]}
+    assert ours == theirs and ours["SIM-0204"] is None  # SIM-0204 has no rules
+    assert (ours["SIM-0102"]["status"], ours["SIM-0102"]["status_on"]) == ("failed", "2026-12-08")  # the planted losing day
+    assert ours["SIM-0101"]["basis"] == "live" and ours["SIM-0101"]["room_live"] <= ours["SIM-0101"]["room"]  # open profit can only raise the high
+    # Other rules for every account, so that each outcome is reached on both bases.
+    positions, went = sample_run["python_facts"]["_positions"], sample_run["python_facts"]["_excursions"]
+    seen = set()
+    for rules in ({"starting_balance": 50000, "profit_target": 300, "trailing_drawdown": 900, "min_trading_days": 3}, {"profit_target": 1500}, {"trailing_drawdown": 250}):
+        settings = dataclasses.replace(sample_run["settings"], accounts={}, every_account=rules)
+        expected = rm.evaluation(positions, went, settings)
+        got = {r["account"]: r.asDict() for r in stats.evaluations(spark, sample_run["env"], settings).collect()}
+        assert set(got) == set(expected) and len(got) >= 4
+        for account, e in expected.items():
+            g = got[account]
+            assert (g["basis"], g["status"], None if g["status_on"] is None else g["status_on"].isoformat(), g["days"], g["min_trading_days"]) == (e["basis"], e["status"], e["status_on"], e["days"], e["min_trading_days"])
+            for k in ("made", "profit_target", "trailing_drawdown", "room", "room_live", "deepest_fall"):
+                assert close(g[k], e[k]), (account, k, g[k], e[k])
+            seen.add((e["basis"], e["status"]))
+    assert {status for _basis, status in seen} == {"open", "passed", "failed"} and {basis for basis, _status in seen} == {"live"}  # the sample's ticks cover every trade
+
+
+def test_an_account_with_a_trade_the_ticks_do_not_cover_is_judged_on_closed_trades(spark, tmp_path):
+    import dataclasses
+
+    env = config.Env(landing_root=str(tmp_path / "landing"), schema_prefix="oneday_")
+    sample.write_landing(env.exports, env.market)
+    for file in pathlib.Path(env.market).iterdir():
+        if file.name != "NQ 03-27.Last 2026-12-18.txt":  # keep one day of ticks out of fourteen
+            file.unlink()
+    steps.setup(spark, env)
+    settings = dataclasses.replace(steps.load_settings(env), accounts={}, every_account={"starting_balance": 50000, "profit_target": 300, "trailing_drawdown": 900})
+    steps.run(spark, env, settings)
+    went = spark.table(env.table(analysis.EXCURSIONS))
+    assert 0 < went.where("covered").count() < went.count()
+    ours = {a["account"]: a["evaluation"] for a in report.facts(spark, env, settings)["account_table"]}
+    theirs = {a["account"]: a["evaluation"] for a in reference.facts(env.exports, settings, market=env.market)["account_table"]}
+    assert ours == theirs
+    # An account that only traded on the covered day counts open profit. Every other account has trades the ticks do not reach.
+    assert {e["basis"] for e in ours.values()} == {"closed", "live"} and all((e["room_live"] is None) == (e["basis"] == "closed") for e in ours.values())
+    assert {e["status"] for e in ours.values()} >= {"passed", "failed"}
+
+
 def test_the_sql_views_agree_with_each_other_and_with_the_tables(sample_run):
     view = lambda name: sample_run["table"](f"marts.{name}")  # noqa: E731
     facts = sample_run["spark_facts"]
@@ -232,3 +278,6 @@ def test_with_no_tick_files_everything_still_runs_and_says_so(spark, tmp_path):
     checks = {c["name"]: c["status"] for c in steps.check(spark, env, settings)}
     assert checks["fills_where_the_market_traded"] == "skip" and checks["positions_have_market_data"] == "skip"
     assert spark.table(env.table(ingest.LEDGER)).where("kind = 'ticks'").count() == 0
+    evaluated = {a["account"]: a["evaluation"] for a in facts["account_table"] if a["evaluation"]}
+    assert evaluated == {a["account"]: a["evaluation"] for a in reference.facts(env.exports, settings)["account_table"] if a["evaluation"]}
+    assert {e["basis"] for e in evaluated.values()} == {"closed"} and all(e["room_live"] is None for e in evaluated.values())  # no ticks, so closed trades only

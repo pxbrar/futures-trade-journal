@@ -670,6 +670,9 @@ def facts(folder, settings: Settings, market=None) -> dict:
         d.update(around[d["key"]])
     closed = [d for d in decisions if d["status"] == "closed"]
     busiest = busiest_contract(positions, settings)
+    evaluated = rm.evaluation(positions, went, settings)
+    for row in out["account_table"]:
+        row["evaluation"] = evaluated.get(row["account"])
     out.update({k: ticks[k] for k in ("tick_files", "tick_files_skipped", "tick_lines", "ticks_rejected", "bar_seconds", "market_trade_dates")})
     out.update({k: checked[k] for k in ("fills_inside", "fills_outside", "fills_no_market")})
     out.update({

@@ -16,6 +16,7 @@ from .settings import Settings
 
 DAY_RULES = "gold.day_rules"
 PATHS = "gold.monte_carlo_paths"
+EVALUATIONS = "gold.evaluations"
 
 
 def _save(df: DataFrame, spark, env: Env, name: str) -> DataFrame:
@@ -100,6 +101,85 @@ def monte_carlo(spark, env: Env, settings: Settings) -> DataFrame | None:
     return _save(per_path.withColumn("outcome", outcome).drop("_passed_at", "_failed_at"), spark, env, PATHS)
 
 
+def evaluations(spark, env: Env, settings: Settings) -> DataFrame:
+    """Each account against its own evaluation rules: a profit target, a trailing drawdown, a minimum number of trading days.
+
+    The balance is walked trade by trade. A trailing drawdown is measured from the highest
+    balance so far, and a firm may count open profit in that high. So the walk is done twice:
+    on closed trades alone, and with each trade's best and worst point from the tick data,
+    valued at the whole position. The second is used only for an account whose every trade
+    has market data. Inside one trade, the worst point is set against the high before that
+    trade's own best, because which came first is not known to the second.
+
+    Passing needs a day that closes at or above the target once enough days have been traded.
+    Falling the whole drawdown first, on that day or an earlier one, is a failure.
+    """
+    from .analysis import EXCURSIONS  # imported here: analysis.py builds the table this reads
+    from .silver import instruments_frame
+
+    money = "decimal(28,2)"
+    closed = (
+        gold.with_rules(spark.table(env.table(gold.POSITIONS)).where("status = 'closed'"), spark, settings)
+        .where("profit_target IS NOT NULL OR trailing_drawdown IS NOT NULL")
+        .select("account", "first_execution_id", "root", "contracts", "net", "closed_utc", "trade_date",
+                F.coalesce(F.col("starting_balance"), F.lit(0.0)).cast(money).alias("start"), F.col("profit_target").cast(money).alias("target"),
+                F.col("trailing_drawdown").cast(money).alias("limit"), F.coalesce(F.col("min_trading_days"), F.lit(0.0)).cast("int").alias("min_days"))
+        .join(spark.table(env.table(EXCURSIONS)).select("account", "first_execution_id", "covered", "mfe_ticks", "mae_ticks"), ["account", "first_execution_id"], "left")
+        .join(F.broadcast(instruments_frame(spark, settings)), "root", "left")
+    )
+    value = F.col("tick_size") * F.col("point_value") * F.col("contracts")
+    zero = F.lit(0).cast(money)
+    in_order = Window.partitionBy("account").orderBy(F.col("closed_utc"), F.length("first_execution_id"), F.col("first_execution_id"))
+    before, through = in_order.rowsBetween(Window.unboundedPreceding, -1), in_order.rowsBetween(Window.unboundedPreceding, 0)
+    walked = (
+        closed.withColumn("covered", F.coalesce(F.col("covered"), F.lit(False)))
+        .withColumn("all_covered", F.min(F.col("covered").cast("int")).over(Window.partitionBy("account")) == 1)
+        .withColumn("before", (F.col("start") + F.coalesce(F.sum("net").over(before), zero)).cast(money))
+        .withColumn("after", (F.col("start") + F.sum("net").over(through)).cast(money))
+        .withColumn("best_closed", F.greatest(zero, F.col("net")).cast(money))
+        .withColumn("worst_closed", F.greatest(zero, -F.col("net")).cast(money))
+        .withColumn("best_live", F.round(F.col("mfe_ticks") * value, 2).cast(money))
+        .withColumn("worst_live", F.round(F.col("mae_ticks") * value, 2).cast(money))
+    )
+    for basis in ("closed", "live"):
+        peak = F.col("before") + F.col(f"best_{basis}")
+        high_before = F.greatest(F.col("start"), F.coalesce(F.max(peak).over(before), F.col("start")))
+        high = F.greatest(high_before, peak)
+        walked = (
+            walked.withColumn(f"high_{basis}", high.cast(money))
+            .withColumn(f"fall_{basis}", F.greatest(high_before - (F.col("before") - F.col(f"worst_{basis}")), high - F.col("after")).cast(money))
+        )
+    last = F.struct(F.col("closed_utc"), F.length("first_execution_id"), F.col("first_execution_id"))
+    days = walked.groupBy("account", "trade_date").agg(F.max_by("after", last).alias("closing"), F.first("start").alias("start"), F.first("target").alias("target"), F.first("min_days").alias("min_days"))
+    days = days.withColumn("day", F.row_number().over(Window.partitionBy("account").orderBy("trade_date")))
+    passed = days.groupBy("account").agg(
+        F.count("*").alias("days"),
+        F.min(F.when((F.col("closing") - F.col("start") >= F.col("target")) & (F.col("day") >= F.col("min_days")), F.col("trade_date"))).alias("passed_on"),
+    )
+    per_account = walked.groupBy("account").agg(
+        F.first("all_covered").alias("all_covered"), F.first("start").alias("start"), F.first("target").alias("profit_target"), F.first("limit").alias("trailing_drawdown"),
+        F.first("min_days").alias("min_trading_days"), F.sum("net").cast(money).alias("made"),
+        *[F.max(f"high_{b}").alias(f"high_{b}") for b in ("closed", "live")], *[F.max(f"fall_{b}").alias(f"deepest_{b}") for b in ("closed", "live")],
+        *[F.min(F.when(F.col(f"fall_{b}") >= F.col("limit"), F.col("trade_date"))).alias(f"failed_on_{b}") for b in ("closed", "live")],
+    ).join(passed, "account")
+    live = F.col("all_covered")
+    failed_on = F.when(live, F.col("failed_on_live")).otherwise(F.col("failed_on_closed"))
+    failed = failed_on.isNotNull() & (F.col("passed_on").isNull() | (failed_on <= F.col("passed_on")))
+    balance = F.col("start") + F.col("made")
+    out = per_account.select(
+        "account",
+        F.when(live, "live").otherwise("closed").alias("basis"),
+        F.when(failed, "failed").when(F.col("passed_on").isNotNull(), "passed").otherwise("open").alias("status"),
+        F.when(failed, failed_on).otherwise(F.col("passed_on")).alias("status_on"),
+        "made", "profit_target", "trailing_drawdown", "days", "min_trading_days",
+        (F.col("trailing_drawdown") - (F.col("high_closed") - balance)).cast(money).alias("room"),
+        F.when(live, F.col("trailing_drawdown") - (F.col("high_live") - balance)).cast(money).alias("room_live"),
+        F.when(live, F.col("deepest_live")).otherwise(F.col("deepest_closed")).cast(money).alias("deepest_fall"),
+    )
+    return out
+
+
 def build(spark, env: Env, settings: Settings) -> None:
     day_rules(spark, env, settings)
     monte_carlo(spark, env, settings)
+    _save(evaluations(spark, env, settings), spark, env, EVALUATIONS)

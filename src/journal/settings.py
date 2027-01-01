@@ -30,7 +30,7 @@ TIME_FORMATS = {
     "dmy_24h": {"spark": "dd/MM/yyyy HH:mm:ss", "python": "%d/%m/%Y %H:%M:%S"},  # 21/12/2026 20:05:09
 }
 
-ACCOUNT_KEYS = ("starting_balance", "trailing_drawdown", "daily_loss_limit")
+ACCOUNT_KEYS = ("starting_balance", "trailing_drawdown", "daily_loss_limit", "profit_target", "min_trading_days")
 PLAN_KEYS = {
     "name", "target_ticks", "target_tolerance_ticks", "stop_ticks", "stop_slippage_ticks", "max_contracts", "entry_window",
     "cool_off_seconds_after_loss", "max_positions_per_day", "conditions",

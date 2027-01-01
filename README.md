@@ -7,6 +7,7 @@ A data platform for one trader's own trading. It takes three kinds of NinjaTrade
 - How far did each trade go against me before it worked, and how much of a winner did I keep?
 - What would another target and stop have done with the same entries?
 - What would stopping after two trades, or after two losses, have kept?
+- Where does each account stand against its evaluation rules: the target, the trailing drawdown, the minimum days?
 - How much of the result could be chance?
 
 Built with PySpark and Spark SQL for Databricks. Everything is computed a second time in plain Python, and the two must print the same report.
@@ -21,9 +22,9 @@ The whole page, with its hover read-outs and tables: [docs/sample-report.html](d
 
 | | |
 |---|---|
-| Tests | 114 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
+| Tests | 118 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
 | Sample | An invented market of 239,000 ticks and the invented trading done in it, in NinjaTrader's real file layouts, with awkward cases planted on purpose in both |
-| Two calculations | On the sample the Spark report and the plain-Python report are the same on all 210 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
+| Two calculations | On the sample the Spark report and the plain-Python report are the same on all 216 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
 | My own fills | Run on my own NinjaTrader exports on 1 January 2027, on local Spark and in plain Python. Every lot matched NinjaTrader's Trades export in count, net result and commission, every account reconciled, and the two reports were identical. The numbers are private |
 | My own tick data | Not yet. The market layer has only seen the invented ticks. The tick file format is taken from NinjaTrader's support forum, not from a file of my own |
 | Run in Databricks | Not yet. The bundle, two jobs and five notebooks are written and have tests, but nothing has run in a workspace |
@@ -61,6 +62,7 @@ gold.positions  ->  gold.decisions  ->  gold.accounts, gold.account_days
         gold.decision_context       trend and volatility in the minute before each entry
         gold.day_rules              what simple day rules would have kept
         gold.monte_carlo_paths      the same decisions drawn again at random
+        gold.evaluations            each account against its target, trailing drawdown and minimum days
                                |
         marts.*  (SQL views)        fact_decision, fact_position, breakdowns, equity, plan_rules, copy_slippage
                                |
@@ -161,6 +163,7 @@ The sample market is a random walk with stretches that lean one way, and the sam
 - **Entry conditions.** 28 decisions met both of the plan's conditions as measured here, and 123 did not.
 - **Other targets and stops.** 42 pairs were replayed on the same entries. Before commission, the plan's own pair comes out at 2.53 ticks lost per contract, the best pair at 1.63 gained and the worst at 7.89 lost.
 - **Chance.** Drawing the same decisions again at random, 18.7% of paths end ahead after 100 decisions.
+- **Evaluation rules.** One sample account failed on its planted losing day. Another is $1,402.80 above its trailing threshold on closed trades and $1,399.70 once open profit is counted.
 
 A journal describes what happened. It does not say what to trade.
 
@@ -197,7 +200,7 @@ conditions:
 | File | Holds |
 |---|---|
 | `config/analysis.yml` | The replay grid, the day rules to try, the Monte Carlo size, and an optional evaluation (a profit target and a trailing drawdown) |
-| `config/accounts.yml` | Rules that belong to an account: starting balance, trailing drawdown, daily loss limit. Written per account, or once under `every_account` so that no account has to be named |
+| `config/accounts.yml` | Rules that belong to an account, such as an evaluation's: starting balance, profit target, trailing drawdown, minimum trading days, daily loss limit. Written per account, or once under `every_account` so that no account has to be named |
 | `config/settings.yml` | How to read an export: its time zone and date format, when the exchange's trade date rolls, how close in time copied entries are |
 | `config/instruments.yml` | Tick size and point value by contract |
 
@@ -213,17 +216,17 @@ I built this while applying for data engineering roles at a market operator. The
 | Ingestion pipelines for different kinds of data | CSV exports with a header, and headerless tick text that is far larger and is handled differently: typed on the way in, partitioned by trade date, rebuilt only where it changed |
 | Automated checks for completeness, accuracy and reliability | Row rules with the reason kept, a reconciliation against the source system's own figures, a cross-check between two sources that do not share a clock, a second independent calculation, and a checks table with severities that gates the run |
 | Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run on local Spark so far (see Status) |
-| Code review culture | 114 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
+| Code review culture | 118 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
 
 It is batch only. Nothing here is real time.
 
 ## What the tests check
 
 - **Reading the files** (`test_exports.py`): the two real header lines, money in three notations, every named time format, contract names in both forms, the trade date at the roll and over a weekend.
-- **Plain Python by hand** (`test_reference.py`, `test_reference_market.py`): small examples worked out on paper for lots, commission, break-even, ticks rolled up to seconds, excursions, the replay (touch against through, target and stop in one second), trend and volatility rank, day rules, Monte Carlo draws and the Wilson interval.
+- **Plain Python by hand** (`test_reference.py`, `test_reference_market.py`): small examples worked out on paper for lots, commission, break-even, ticks rolled up to seconds, excursions, the replay (touch against through, target and stop in one second), trend and volatility rank, day rules, Monte Carlo draws, the Wilson interval, and an evaluation passed, failed and left open, with and without open profit.
 - **Window functions against the queue** (`test_book_math.py`): random fills, six seeds.
 - **The whole job on the sample** (`test_pipeline.py`): every planted case, the same answer from both calculations, a second run that adds nothing, exports arriving one run at a time, a run with no Trades export, and a tampered Trades file that must fail the gate.
-- **The market layer** (`test_market.py`): every one-second bar the same in both, overlapping tick files, only the touched trade dates rebuilt, excursions, the replay grid and entry conditions the same in both, features that never look ahead, SQL views that add back up to the tables, the checks and the gate, the wrong time zone caught by the market, and a run with no tick data.
+- **The market layer** (`test_market.py`): every one-second bar the same in both, overlapping tick files, only the touched trade dates rebuilt, excursions, the replay grid and entry conditions the same in both, features that never look ahead, SQL views that add back up to the tables, the checks and the gate, the wrong time zone caught by the market, a run with no tick data, and each account's evaluation the same in both under several sets of rules, including an account the ticks only partly cover.
 - **The report and the wiring** (`test_report_and_scripts.py`): the page is well formed and fetches nothing, the page from Spark is the page from plain Python, no report shows a whole account number, every job task points at a notebook that exists, nothing the job runs uses what serverless compute forbids, sample and real data cannot share a catalog, and no data file can be committed.
 
 ## Layout
@@ -238,7 +241,7 @@ src/journal/
   gold.py               the book: lots, positions, decisions, accounts, the comparison
   market.py             ticks to one-second bars, built per trade date
   analysis.py           fills against the market, excursions, replay, entry conditions
-  stats.py              day rules and Monte Carlo
+  stats.py              day rules, Monte Carlo and evaluation rules
   marts.py              runs sql/
   ops.py                the checks and the gate
   report.py             facts read back from the tables and views
@@ -249,7 +252,7 @@ src/journal/
 notebooks/       00_setup, 01_fills, 02_ticks, 03_analysis, 04_report
 resources/       journal_setup and journal_daily, as code
 scripts/         check_local.py (no Spark), run_local.py (local Spark)
-tests/           114 tests
+tests/           118 tests
 docs/            decisions.md, the sample report, run records
 ```
 
@@ -305,7 +308,8 @@ The folders `landing/` and `private/` and any file ending `.local.yml` are ignor
 - **The replay is hindsight.** It assumes a fill exactly at the target or the stop, with no queue and no slippage. It works in whole seconds, so a target and a stop reached in the same second count as the stop. And the best cell of a grid is always chosen after seeing the results: on the sample, where the trader picks a side at random, some cells still come out ahead.
 - **Day rules are hindsight too.** The Monte Carlo assumes each decision is independent of the one before it, and the breakdown by what came before suggests that is not always true.
 - **Where a trade ended is judged from prices**, because the order names were empty in my exports.
-- **Balances are from closed trades.** A rule a firm measures on open profit during a trade can be closer than the report shows.
+- **Open profit is an estimate, and only where ticks cover every trade of an account.** A trade's best and worst point are valued at the whole position, to the second, before that trade's commission. Which of the two came first inside one trade is not known, so the worst point is set against the high before that trade's own best. Without tick data the account figures come from closed trades, and a threshold a firm measures on open profit can be closer than shown.
+- **An account is one continuous balance from its first trade in the exports.** A reset, a balance carried in from before the first export, and half-day holidays that a firm does not count as trading days are not modelled.
 - **A slow copy is not recognised.** Positions are grouped into a decision when they open within five seconds. A follower filled later than that is counted as its own decision, and two accounts that happen to trade the same way in the same seconds are counted as one.
 - **An exit with no entry is assumed to have no row in NinjaTrader's Trades grid.** I have not seen a real export that starts in the middle of a position.
 - **Entry and Exit labels are trusted.** The job checks that a position never mixes directions. I have not seen how NinjaTrader exports a reversal done in one order.

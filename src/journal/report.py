@@ -190,12 +190,21 @@ def facts(spark, env: Env, settings: Settings) -> dict:
     ).first()
     p = closed_positions.agg(F.count("*").alias("positions"), F.sum("gross").alias("gross"), F.sum("commission").alias("commission"), F.sum("contracts").alias("contracts")).first()
     rules = {r["rule"]: r["times"] for r in t("marts.plan_rules").collect()}
+    evaluated = {
+        r["account"]: {
+            "basis": r["basis"], "status": r["status"], "status_on": None if r["status_on"] is None else r["status_on"].isoformat(),
+            "made": _dec(r["made"]), "profit_target": _dec(r["profit_target"]), "trailing_drawdown": _dec(r["trailing_drawdown"]),
+            "days": r["days"], "min_trading_days": r["min_trading_days"], "room": _dec(r["room"]), "room_live": _dec(r["room_live"]),
+            "deepest_fall": _dec(r["deepest_fall"]),
+        }
+        for r in t(stats.EVALUATIONS).collect()
+    }
     account_rows = []
     for r in t(gold.ACCOUNTS).orderBy("account").collect():
         account_rows.append({
             "account": r["account"], "alias": alias(r["account"]), "positions": r["positions"], "days": r["days"], "net": _dec(r["net"]),
             "commission": _dec(r["commission"]), "peak": _dec(r["peak"]), "deepest_fall": _dec(r["deepest_fall"]), "worst_day": _dec(r["worst_day"]),
-            "breaches": list(r["breaches"]),
+            "breaches": list(r["breaches"]), "evaluation": evaluated.get(r["account"]),
         })
     tables = breakdowns(spark, env)
     busiest = busiest_contract(closed_positions)

@@ -30,7 +30,7 @@ from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
 from .config import Env
-from .settings import Settings, alias, minutes
+from .settings import ACCOUNT_KEYS, Settings, alias, minutes
 from .silver import FILLS, NT_TRADES, TRADE_KEY
 
 BOOK = "silver.book"
@@ -337,20 +337,20 @@ def with_entry_spread(decisions_: DataFrame, instruments: DataFrame) -> DataFram
 # --------------------------------------------------------------------------- accounts
 
 
-def rules_frame(spark, settings: Settings) -> DataFrame:
-    rows = [
-        (account, *[None if rules.get(k) is None else float(rules[k]) for k in ("starting_balance", "trailing_drawdown", "daily_loss_limit")])
-        for account, rules in settings.accounts.items()
-    ]
-    return spark.createDataFrame(rows, "account STRING, starting_balance DOUBLE, trailing_drawdown DOUBLE, daily_loss_limit DOUBLE")
+def with_rules(df: DataFrame, spark, settings: Settings) -> DataFrame:
+    """Add each account's rules as columns: its own line in accounts.yml first, then the line for every account."""
+    rows = [(account, *[None if rules.get(k) is None else float(rules[k]) for k in ACCOUNT_KEYS]) for account, rules in settings.accounts.items()]
+    own = spark.createDataFrame(rows, "account STRING, " + ", ".join(f"{k} DOUBLE" for k in ACCOUNT_KEYS))
+    out = df.join(F.broadcast(own), "account", "left")
+    for rule in ACCOUNT_KEYS:
+        for_all = settings.every_account.get(rule)
+        out = out.withColumn(rule, F.coalesce(F.col(rule), F.lit(None if for_all is None else float(for_all)).cast("double")))
+    return out
 
 
 def accounts(spark, positions_: DataFrame, settings: Settings) -> tuple[DataFrame, DataFrame]:
     """(one row per account and trade date, one row per account): the closed-trade balance through time."""
-    closed = positions_.where("status = 'closed'").join(F.broadcast(rules_frame(spark, settings)), "account", "left")
-    for rule in ("starting_balance", "trailing_drawdown", "daily_loss_limit"):  # an account's own line first, then the line for every account
-        for_all = settings.every_account.get(rule)
-        closed = closed.withColumn(rule, F.coalesce(F.col(rule), F.lit(None if for_all is None else float(for_all)).cast("double")))
+    closed = with_rules(positions_.where("status = 'closed'"), spark, settings)
     start = F.coalesce(F.col("starting_balance"), F.lit(0.0)).cast("decimal(18,6)")
     through_time = Window.partitionBy("account").orderBy(*_in_order("closed_utc", "first_execution_id")).rowsBetween(Window.unboundedPreceding, Window.currentRow)
     running = (

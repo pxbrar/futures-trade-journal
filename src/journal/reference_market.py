@@ -446,3 +446,76 @@ def number_in_day(decisions: list[dict]) -> list[dict]:
         if d["status"] == "closed":
             groups["4th or later" if d["number_in_day"] >= 4 else {1: "1st", 2: "2nd", 3: "3rd"}[d["number_in_day"]]].append(d)
     return [{"group": k, **performance(v)} for k, v in sorted(groups.items())]
+
+
+# --------------------------------------------------------------------------- each account against its evaluation rules
+
+CENT = Decimal("0.01")
+
+
+def _walk(closed: list[Position], went: dict | None, start: Decimal, limit: Decimal | None, settings: Settings) -> dict:
+    """Walk one account's balance trade by trade. With `went`, each trade's best and worst point count, valued at the whole position."""
+    balance = high = start
+    deepest, failed_on, closing = ZERO, None, {}
+    for p in closed:
+        if went is None:
+            best, worst = max(ZERO, p.net), max(ZERO, -p.net)
+        else:
+            value = settings.instruments[p.root].tick_value * p.contracts
+            best = (went[p.key]["mfe"] * value).quantize(CENT, rounding="ROUND_HALF_UP")
+            worst = (went[p.key]["mae"] * value).quantize(CENT, rounding="ROUND_HALF_UP")
+        fall = high - (balance - worst)  # the worst point against the high before this trade's own best: which came first is not known
+        high = max(high, balance + best)
+        balance += p.net
+        fall = max(fall, high - balance)
+        deepest = max(deepest, fall)
+        if limit is not None and failed_on is None and fall >= limit:
+            failed_on = p.trade_date
+        closing[p.trade_date] = balance
+    return {"balance": balance, "high": high, "deepest": deepest, "failed_on": failed_on, "closing": closing}
+
+
+def evaluation(positions: list[Position], went: dict, settings: Settings) -> dict:
+    """Each account against its own evaluation rules, as {account: {...}}. Accounts with neither a target nor a drawdown are left out.
+
+    Passing needs a day that closes at or above the target once enough days have been traded.
+    Falling the whole drawdown first, on that day or an earlier one, is a failure. Open profit
+    counts in the high only for an account whose every trade has market data.
+    """
+    by_account = defaultdict(list)
+    for p in positions:
+        if p.status == "closed":
+            by_account[p.account].append(p)
+    out = {}
+    for account, closed in sorted(by_account.items()):
+        rules = settings.account_rules(account)
+        if rules.get("profit_target") is None and rules.get("trailing_drawdown") is None:
+            continue
+        closed.sort(key=lambda p: (p.closed, len(p.first_execution_id), p.first_execution_id))
+        start = Decimal(str(rules.get("starting_balance", 0))).quantize(CENT)
+        target = None if rules.get("profit_target") is None else Decimal(str(rules["profit_target"])).quantize(CENT)
+        limit = None if rules.get("trailing_drawdown") is None else Decimal(str(rules["trailing_drawdown"])).quantize(CENT)
+        min_days = int(rules.get("min_trading_days", 0))
+        on_closed = _walk(closed, None, start, limit, settings)
+        live = all(went.get(p.key, {}).get("covered") for p in closed)
+        used = _walk(closed, went, start, limit, settings) if live else on_closed
+        passed_on = None
+        for number, day in enumerate(sorted(on_closed["closing"]), 1):
+            if target is not None and on_closed["closing"][day] - start >= target and number >= min_days:
+                passed_on = day
+                break
+        failed_on = used["failed_on"]
+        failed = failed_on is not None and (passed_on is None or failed_on <= passed_on)
+        status_on = failed_on if failed else passed_on
+        balance = on_closed["balance"]
+        out[account] = {
+            "basis": "live" if live else "closed",
+            "status": "failed" if failed else "passed" if passed_on is not None else "open",
+            "status_on": None if status_on is None else status_on.isoformat(),
+            "made": balance - start, "profit_target": target, "trailing_drawdown": limit,
+            "days": len(on_closed["closing"]), "min_trading_days": min_days,
+            "room": None if limit is None else limit - (on_closed["high"] - balance),
+            "room_live": None if limit is None or not live else limit - (used["high"] - balance),
+            "deepest_fall": used["deepest"],
+        }
+    return out

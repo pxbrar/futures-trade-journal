@@ -297,6 +297,37 @@ def heat_bars(f: dict, W: int = HALF) -> str:
 # --------------------------------------------------------------------------- tables
 
 
+def _evaluations(f: dict) -> str:
+    """Each account against its evaluation rules: a tile an account, and the same as a table. Nothing is drawn when no account has any."""
+    tiles, rows = [], []
+    for a in f["account_table"]:
+        e = a.get("evaluation")
+        if not e:
+            continue
+        counted = "open profit counted" if e["basis"] == "live" else "closed trades only"
+        net = money(e["made"]) + ("" if e["profit_target"] is None else f" of {money(e['profit_target'])}")
+        days = f"{e['days']} trading {'day' if e['days'] == 1 else 'days'}" + (f", {e['min_trading_days']} needed" if e["min_trading_days"] else "")
+        room = e["room_live"] if e["basis"] == "live" else e["room"]
+        if e["status"] == "failed":
+            note = f"On {e['status_on']}. Deepest fall {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])}, {counted}."
+        elif e["status"] == "passed":
+            note = f"On {e['status_on']}. Net {net}. {days[:1].upper() + days[1:]}."
+        else:
+            note = f"Net {net}. {days[:1].upper() + days[1:]}." + ("" if room is None else f" {money(room)} above the threshold, {counted}.")
+        tiles.append(_tile(a["alias"], e["status"].capitalize(), note))
+        rows.append([a["alias"], e["status"].capitalize() + (f" {e['status_on']}" if e["status_on"] else ""), net, days, "n/a" if room is None else money(room), money(e["deepest_fall"]), counted.capitalize()])
+    if not rows:
+        return ""
+    return (
+        '<section class="card"><h2>Evaluation rules</h2>'
+        '<p class="say">Each account against its own target, trailing drawdown and minimum trading days. The drawdown is measured from the highest balance reached. '
+        "Where tick data covers every trade of an account, each trade's best open profit counts in that high. Otherwise the figures come from closed trades, and the real threshold can be closer.</p>"
+        f'<div class="tiles four">{"".join(tiles)}</div>'
+        + _twin(_table(["Account", "Status", "Net", "Trading days", "Above the threshold", "Deepest fall", "Counted"], rows, numeric_from=2))
+        + "</section>"
+    )
+
+
 def _table(head: list[str], rows: list[list], numeric_from: int = 1) -> str:
     cells = "".join(f'<th{" class=n" if i >= numeric_from else ""} scope="col">{esc(h)}</th>' for i, h in enumerate(head))
     body = "".join("<tr>" + "".join(f'<t{"h scope=row" if i == 0 else "d"}{" class=n" if i >= numeric_from else ""}>{esc(c)}</t{"h" if i == 0 else "d"}>' for i, c in enumerate(r)) + "</tr>" for r in rows)
@@ -508,6 +539,7 @@ def render(f: dict, decisions: list[dict], title: str = "", checks: list[dict] |
 <p class="say">One account's results, drawn again with replacement many times. It shows how wide the spread is from chance alone if each decision were like the ones already made.</p>
 {_monte_carlo(f)}</section>
 <section class="card"><h2>Accounts</h2>{_table(["Account", "Positions", "Days", "Net", "High", "Deepest fall", "Worst day", "Account rules reached"], accounts)}</section>
+{_evaluations(f)}
 {_checks(checks)}
 <section class="card"><h2>About the data</h2><ul class="notes">{data_notes}</ul></section>
 <div id="tip" role="status" aria-live="polite" hidden></div>

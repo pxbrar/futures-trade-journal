@@ -208,3 +208,9 @@ ACCOUNTS, CLOSED TRADES ONLY
   …0102: 67 positions on 12 days, net -$2,329.20, high $164.00, deepest fall from a high $3,085.20, worst day -$1,974.60, rules reached: trailing_drawdown, daily_loss_limit
   …0103: 42 positions on 7 days, net $3.10, high $410.20, deepest fall from a high $984.10, worst day -$830.30
   …0204: 42 positions on 14 days, net -$41.30, high $76.40, deepest fall from a high $181.60, worst day -$116.90
+
+EVALUATION RULES, ACCOUNT BY ACCOUNT
+open profit counts in an account's high only where tick data covers every one of its trades
+  …0101: open: net $658.50 against a target of $3,000.00, 14 trading days (5 needed), $1,402.80 above the trailing threshold on closed trades and $1,399.70 with open profit counted
+  …0102: failed on 2026-12-08: its deepest fall from a high was $3,195.20 against a limit of $2,000.00 (open profit counted)
+  …0103: open: net $3.10 against a target of $3,000.00, 7 trading days (5 needed), $1,592.90 above the trailing threshold on closed trades and $1,527.90 with open profit counted

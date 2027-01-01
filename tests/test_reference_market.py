@@ -201,3 +201,59 @@ def test_the_interval_for_a_win_rate():
     assert low == pytest.approx(0.4038, abs=0.0005) and high == pytest.approx(0.5962, abs=0.0005)  # the textbook value for 50 of 100
     low, high = reference.wilson(0, 10)
     assert low == pytest.approx(0.0, abs=1e-12) and 0.25 < high < 0.31
+
+
+# --------------------------------------------------------------------------- each account against its evaluation rules
+
+
+def trades(account, rows):
+    """Closed one-lot long positions from (day, seconds after T0, entry, exit, seconds held). Execution IDs follow the order given."""
+    fills = []
+    for n, (day, seconds, entry, exit_, held) in enumerate(rows):
+        opened = T0 + dt.timedelta(days=day, seconds=seconds)
+        for effect, action, price, at in (("Entry", "Buy", entry, opened), ("Exit", "Sell", exit_, opened + dt.timedelta(seconds=held))):
+            fills.append(reference.Fill(account=account, execution_id=str(2000 + 2 * n + (effect == "Exit")), instrument="NQ MAR27", root="NQ", action=action, effect=effect,
+                                        qty=1, price=D(price), local=at, utc=at, commission=D("1.55")))
+    return reference.keep_positions(fills, S)["positions"]
+
+
+def test_an_evaluation_passes_on_a_day_that_closes_at_the_target_once_enough_days_are_traded():
+    import dataclasses
+
+    s = dataclasses.replace(S, accounts={}, every_account={"starting_balance": 50000, "profit_target": 500, "trailing_drawdown": 400, "min_trading_days": 2})
+    # One NQ contract: $20 a point, $3.10 commission a round trip.
+    positions = (
+        trades("SIM-0101", [(0, 0, "100.00", "115.00", 30), (0, 60, "100.00", "111.00", 30), (1, 0, "100.00", "100.50", 30)])  # +296.90, +216.90, then +6.90 the next day
+        + trades("SIM-0102", [(0, 0, "100.00", "79.00", 30), (1, 0, "100.00", "150.00", 30)])  # -423.10, then +996.90 the next day
+        + trades("SIM-0103", [(0, 0, "100.00", "95.00", 30)])  # -103.10
+    )
+    got = rm.evaluation(positions, {}, s)
+    first, second = T0.date().isoformat(), (T0 + dt.timedelta(days=1)).date().isoformat()
+    # SIM-0101 is past the target on its first day, but one day is not two. It passes when the second day closes above the target.
+    assert (got["SIM-0101"]["status"], got["SIM-0101"]["status_on"], got["SIM-0101"]["made"], got["SIM-0101"]["days"]) == ("passed", second, D("520.70"), 2)
+    assert got["SIM-0101"]["room"] == D("400.00") and got["SIM-0101"]["basis"] == "closed" and got["SIM-0101"]["room_live"] is None
+    # SIM-0102 fell $423.10 from its high on the first day. What it made afterwards does not undo that.
+    assert (got["SIM-0102"]["status"], got["SIM-0102"]["status_on"], got["SIM-0102"]["made"], got["SIM-0102"]["deepest_fall"]) == ("failed", first, D("573.80"), D("423.10"))
+    assert (got["SIM-0103"]["status"], got["SIM-0103"]["status_on"], got["SIM-0103"]["made"], got["SIM-0103"]["room"]) == ("open", None, D("-103.10"), D("296.90"))
+    # One day is enough when no minimum is set, and an account with neither a target nor a drawdown is not evaluated.
+    no_minimum = dataclasses.replace(s, every_account={"starting_balance": 50000, "profit_target": 500})
+    assert (rm.evaluation(positions, {}, no_minimum)["SIM-0101"]["status_on"], rm.evaluation(positions, {}, no_minimum)["SIM-0102"]["status"]) == (first, "passed")
+    assert rm.evaluation(positions, {}, dataclasses.replace(s, every_account={"starting_balance": 50000})) == {}
+
+
+def test_open_profit_raises_the_high_a_trailing_drawdown_is_measured_from():
+    import dataclasses
+
+    s = dataclasses.replace(S, accounts={}, every_account={"starting_balance": 50000, "profit_target": 1000, "trailing_drawdown": 400})
+    positions = trades("SIM-0101", [(0, 0, "100.00", "101.00", 60), (0, 120, "100.00", "96.00", 60)])  # +16.90, then -83.10
+    # The first trade was 12 points ahead before it closed 1 ahead. The second was 9 points behind before it closed 4 behind.
+    market = bars([(10, "112.00", "99.00"), (130, "100.25", "91.00")])
+    went = rm.excursions(positions, market, s)
+    assert [(went[p.key]["mfe"], went[p.key]["mae"]) for p in positions] == [(D("48"), D("4")), (D("1"), D("36"))]
+    live = rm.evaluation(positions, went, s)["SIM-0101"]
+    # High: 50,000 + 12 points = 50,240. Worst point of the second trade: 50,016.90 - 9 points = 49,836.90. That is 403.10 below the high.
+    assert (live["basis"], live["status"], live["status_on"], live["deepest_fall"]) == ("live", "failed", T0.date().isoformat(), D("403.10"))
+    assert live["room"] == D("316.90") and live["room_live"] == D("93.80")  # 400 less the fall from each high to the balance now, 49,933.80
+    # On closed trades alone the same account only ever fell 83.10.
+    closed = rm.evaluation(positions, rm.excursions(positions, {}, s), s)["SIM-0101"]
+    assert (closed["basis"], closed["status"], closed["deepest_fall"], closed["room"], closed["room_live"]) == ("closed", "open", D("83.10"), D("316.90"), None)

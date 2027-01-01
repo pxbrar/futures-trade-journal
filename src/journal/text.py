@@ -110,6 +110,23 @@ def _table(title: str, rows: list[dict], words: dict | None = None, order: list[
     return lines
 
 
+def evaluation_line(e: dict) -> str:
+    """One account against its evaluation rules, in words. Both reports use this."""
+    counted = "open profit counted" if e["basis"] == "live" else "closed trades only"
+    if e["status"] == "failed":
+        return f"failed on {e['status_on']}: its deepest fall from a high was {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])} ({counted})"
+    net = f"net {money(e['made'])}" + ("" if e["profit_target"] is None else f" against a target of {money(e['profit_target'])}")
+    days = f"{e['days']} trading {'day' if e['days'] == 1 else 'days'}" + (f" ({e['min_trading_days']} needed)" if e["min_trading_days"] else "")
+    if e["status"] == "passed":
+        return f"passed on {e['status_on']}: {net}, {days}"
+    room = ""
+    if e["room"] is not None:
+        room = f", {money(e['room'])} above the trailing threshold on closed trades"
+        if e["room_live"] is not None:
+            room += f" and {money(e['room_live'])} with open profit counted"
+    return f"open: {net}, {days}{room}"
+
+
 def render(f: dict, title: str = "", checks: list[dict] | None = None) -> str:
     c = f["compare"]
     status = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(f["account_status"].items())) or "none"
@@ -223,6 +240,10 @@ def render(f: dict, title: str = "", checks: list[dict] | None = None) -> str:
             f"  {a['alias']}: {a['positions']} positions on {a['days']} {'day' if a['days'] == 1 else 'days'}, net {money(a['net'])}, high {money(a['peak'])}, "
             f"deepest fall from a high {money(a['deepest_fall'])}, worst day {money(a['worst_day'])}{breaches}"
         )
+    evaluated = [a for a in f["account_table"] if a.get("evaluation")]
+    if evaluated:
+        lines += ["", "EVALUATION RULES, ACCOUNT BY ACCOUNT", "open profit counts in an account's high only where tick data covers every one of its trades"]
+        lines += [f"  {a['alias']}: {evaluation_line(a['evaluation'])}" for a in evaluated]
     if checks:
         lines += ["", "CHECKS"]
         for check in checks:
