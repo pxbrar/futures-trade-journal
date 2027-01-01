@@ -30,6 +30,7 @@ TIME_FORMATS = {
     "dmy_24h": {"spark": "dd/MM/yyyy HH:mm:ss", "python": "%d/%m/%Y %H:%M:%S"},  # 21/12/2026 20:05:09
 }
 
+ACCOUNT_KEYS = ("starting_balance", "trailing_drawdown", "daily_loss_limit")
 PLAN_KEYS = {
     "name", "target_ticks", "target_tolerance_ticks", "stop_ticks", "stop_slippage_ticks", "max_contracts", "entry_window",
     "cool_off_seconds_after_loss", "max_positions_per_day", "conditions",
@@ -71,8 +72,14 @@ class Settings:
     instruments: dict[str, Instrument]
     playbook: dict = field(default_factory=dict)
     accounts: dict[str, dict] = field(default_factory=dict)
+    every_account: dict = field(default_factory=dict)  # rules for every account, unless the account has its own line
     analysis: dict = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)  # file name -> folder it was read from
+
+    def account_rules(self, account: str) -> dict:
+        """An account's own rules laid over the rules given for every account."""
+        own = {k: v for k, v in self.accounts.get(account, {}).items() if v is not None}
+        return {**self.every_account, **own}
 
     @property
     def spark_time_format(self) -> str:
@@ -186,6 +193,11 @@ def load(private: str | pathlib.Path | None = None, config: pathlib.Path | None 
             problems.append("accounts.yml has an entry with no account")
             continue
         accounts[str(entry["account"])] = {k: v for k, v in entry.items() if k != "account"}
+    every_account = {k: v for k, v in (loaded["accounts.yml"].get("every_account") or {}).items() if v is not None}
+    for rules in [every_account, *accounts.values()]:
+        unknown = set(rules) - set(ACCOUNT_KEYS)
+        if unknown:
+            problems.append(f"accounts.yml has rules the journal does not know: {sorted(unknown)}")
 
     if problems:
         raise ValueError("settings that cannot be used: " + "; ".join(problems))
@@ -199,6 +211,7 @@ def load(private: str | pathlib.Path | None = None, config: pathlib.Path | None 
         instruments=instruments,
         playbook=playbook,
         accounts=accounts,
+        every_account=every_account,
         analysis=analysis,
         sources=sources,
     )

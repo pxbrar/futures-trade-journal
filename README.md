@@ -21,7 +21,7 @@ The whole page, with its hover read-outs and tables: [docs/sample-report.html](d
 
 | | |
 |---|---|
-| Tests | 112 pass on my machine (Spark 4.3, Python 3.13). The plain-Python tests also pass on Python 3.11 and 3.12. The GitHub workflow that runs them on every push is included and has not run yet |
+| Tests | 114 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
 | Sample | An invented market of 239,000 ticks and the invented trading done in it, in NinjaTrader's real file layouts, with awkward cases planted on purpose in both |
 | Two calculations | On the sample the Spark report and the plain-Python report are the same on all 210 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
 | My own fills | Run on my own NinjaTrader exports on 1 January 2027, on local Spark and in plain Python. Every lot matched NinjaTrader's Trades export in count, net result and commission, every account reconciled, and the two reports were identical. The numbers are private |
@@ -197,7 +197,7 @@ conditions:
 | File | Holds |
 |---|---|
 | `config/analysis.yml` | The replay grid, the day rules to try, the Monte Carlo size, and an optional evaluation (a profit target and a trailing drawdown) |
-| `config/accounts.yml` | Rules that belong to an account: starting balance, trailing drawdown, daily loss limit |
+| `config/accounts.yml` | Rules that belong to an account: starting balance, trailing drawdown, daily loss limit. Written per account, or once under `every_account` so that no account has to be named |
 | `config/settings.yml` | How to read an export: its time zone and date format, when the exchange's trade date rolls, how close in time copied entries are |
 | `config/instruments.yml` | Tick size and point value by contract |
 
@@ -213,7 +213,7 @@ I built this while applying for data engineering roles at a market operator. The
 | Ingestion pipelines for different kinds of data | CSV exports with a header, and headerless tick text that is far larger and is handled differently: typed on the way in, partitioned by trade date, rebuilt only where it changed |
 | Automated checks for completeness, accuracy and reliability | Row rules with the reason kept, a reconciliation against the source system's own figures, a cross-check between two sources that do not share a clock, a second independent calculation, and a checks table with severities that gates the run |
 | Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run on local Spark so far (see Status) |
-| Code review culture | 112 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
+| Code review culture | 114 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
 
 It is batch only. Nothing here is real time.
 
@@ -249,7 +249,7 @@ src/journal/
 notebooks/       00_setup, 01_fills, 02_ticks, 03_analysis, 04_report
 resources/       journal_setup and journal_daily, as code
 scripts/         check_local.py (no Spark), run_local.py (local Spark)
-tests/           112 tests
+tests/           114 tests
 docs/            decisions.md, the sample report, run records
 ```
 

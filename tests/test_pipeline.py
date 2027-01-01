@@ -164,6 +164,21 @@ def test_account_rules(sample_run):
         assert close(row["net"], expected[account]["net"]) and close(row["deepest_fall"], expected[account]["deepest_fall"]) and list(row["breaches"]) == expected[account]["breaches"]
 
 
+def test_rules_for_every_account_reach_accounts_with_no_line_of_their_own(spark, sample_run):
+    import dataclasses
+
+    from journal import reference
+
+    settings = dataclasses.replace(sample_run["settings"], every_account={"starting_balance": 25000, "trailing_drawdown": 50}, accounts={"SIM-0101": {"trailing_drawdown": 1000000}})
+    _, summary = gold.accounts(spark, sample_run["table"](gold.POSITIONS), settings)
+    got = {r["account"]: r for r in summary.collect()}
+    assert list(got["SIM-0101"]["breaches"]) == [] and "trailing_drawdown" in got["SIM-0204"]["breaches"]  # SIM-0204 is named in no file
+    expected = {a["account"]: a for a in reference.facts(sample_run["env"].exports, settings)["account_table"]}
+    assert set(expected) <= set(got)
+    for account, row in expected.items():
+        assert list(got[account]["breaches"]) == row["breaches"] and close(got[account]["deepest_fall"], row["deepest_fall"]) and close(got[account]["peak"], row["peak"])
+
+
 def test_plan_rules(sample_run):
     positions = sample_run["table"](gold.POSITIONS)
     busy = positions.where("account = 'SIM-0101' AND opened_trade_date = '2026-12-14'")

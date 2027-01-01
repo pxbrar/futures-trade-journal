@@ -105,3 +105,21 @@ def test_the_plan_needs_this_win_rate():
     assert plan["before_costs"] == D("0.6")
     # After costs: a win pays 16 x $5 - $3.10, a loss costs 24 x $5 + $3.10, so p = 123.10 / 200.
     assert plan["after_costs"] == D("123.10") / D("200")
+
+
+def test_rules_for_every_account_and_an_accounts_own_line():
+    import dataclasses
+
+    s = dataclasses.replace(S, every_account={"starting_balance": 50000, "trailing_drawdown": 300}, accounts={"SIM-0102": {"trailing_drawdown": 1000}})
+    assert s.account_rules("SIM-0101") == {"starting_balance": 50000, "trailing_drawdown": 300}
+    assert s.account_rules("SIM-0102") == {"starting_balance": 50000, "trailing_drawdown": 1000}  # its own line first, the rest from every account
+    # The same loss in three accounts: 16 points on one NQ contract is $320, and $3.10 commission makes $323.10.
+    fills = []
+    for n, account in enumerate(["SIM-0101", "SIM-0102", "SIM-0103"]):
+        fills += [fill(10 * n + 1, "Entry", "Buy", 1, "100.00", account=account), fill(10 * n + 2, "Exit", "Sell", 1, "84.00", seconds=30, account=account)]
+    table = {a["account"]: a for a in reference.account_table(reference.keep_positions(fills, s)["positions"], s)}
+    assert {a["deepest_fall"] for a in table.values()} == {D("323.10")}
+    assert table["SIM-0101"]["breaches"] == ["trailing_drawdown"] and table["SIM-0103"]["breaches"] == ["trailing_drawdown"]  # neither is named anywhere
+    assert table["SIM-0102"]["breaches"] == []
+    no_rules = {a["account"]: a for a in reference.account_table(reference.keep_positions(fills, S)["positions"], dataclasses.replace(S, accounts={}))}
+    assert all(a["breaches"] == [] for a in no_rules.values())

@@ -348,6 +348,9 @@ def rules_frame(spark, settings: Settings) -> DataFrame:
 def accounts(spark, positions_: DataFrame, settings: Settings) -> tuple[DataFrame, DataFrame]:
     """(one row per account and trade date, one row per account): the closed-trade balance through time."""
     closed = positions_.where("status = 'closed'").join(F.broadcast(rules_frame(spark, settings)), "account", "left")
+    for rule in ("starting_balance", "trailing_drawdown", "daily_loss_limit"):  # an account's own line first, then the line for every account
+        for_all = settings.every_account.get(rule)
+        closed = closed.withColumn(rule, F.coalesce(F.col(rule), F.lit(None if for_all is None else float(for_all)).cast("double")))
     start = F.coalesce(F.col("starting_balance"), F.lit(0.0)).cast("decimal(18,6)")
     through_time = Window.partitionBy("account").orderBy(*_in_order("closed_utc", "first_execution_id")).rowsBetween(Window.unboundedPreceding, Window.currentRow)
     running = (

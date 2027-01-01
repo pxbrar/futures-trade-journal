@@ -1,6 +1,10 @@
 # Optional. Rules that belong to an account rather than to the plan. Invented
 # values for the sample accounts. The journal only sees closed trades, so a rule
 # that a firm measures on open profit during a trade can be closer than shown.
+# every_account:                 # optional: the same rules for every account, so no account has to be named
+#   starting_balance: 50000
+#   trailing_drawdown: 2000
+# An account listed below uses its own lines first and every_account's for any line it leaves out.
 accounts:
   - account: SIM-0101
     starting_balance: 50000

@@ -545,7 +545,7 @@ def account_table(positions: list[Position], settings: Settings) -> list[dict]:
         if p.status == "closed":
             by_account[p.account].append(p)
     for account, closed in sorted(by_account.items()):
-        rules = settings.accounts.get(account, {})
+        rules = settings.account_rules(account)
         balance = start = Decimal(str(rules.get("starting_balance", 0)))
         peak, deepest, by_day = balance, ZERO, defaultdict(lambda: ZERO)
         for p in sorted(closed, key=lambda p: (p.closed, len(p.first_execution_id), p.first_execution_id)):
