@@ -1,8 +1,21 @@
 LOAD TEST, Databricks Free Edition, 1 January 2027
-job journal_scale, run by hand, catalog journal_sample, schemas scale_*
-job run: succeeded, 2 m 11 s from start to end
+job journal_scale, run by hand twice, catalog journal_sample, schemas scale_*
+both runs succeeded: 2 m 11 s and 2 m 52 s from start to end
 
-WHAT THE NOTEBOOK PRINTED
+SECOND RUN, 200 MILLION TICKS: WHAT THE NOTEBOOK PRINTED
+contracts: MNQ 2027-03, NQ 2027-03
+trade dates: 250, prints a day for each contract: 400,000
+ticks written: 200,000,000
+one-second bars built: 14,400,000
+positions joined to the bars: 235, with market data: 234
+  fills: 28.8 s
+  ticks generated and written: 69.1 s
+  bars built: 21.1 s
+  analysis: 22.2 s
+in all: 156.9 s
+ticks a second through the bar build: 9,478,673
+
+FIRST RUN, 30 MILLION TICKS: WHAT THE NOTEBOOK PRINTED
 contracts: MNQ 2027-03, NQ 2027-03
 trade dates: 60, prints a day for each contract: 250,000
 ticks written: 30,000,000
@@ -15,11 +28,17 @@ positions joined to the bars: 235, with market data: 234
 in all: 115.3 s
 ticks a second through the bar build: 3,571,429
 
+WHAT THE TWO RUNS SAY TOGETHER
+The second run has 6.7 times the ticks and 4.2 times the bars. The bar build took 2.5 times as long.
+The analysis took no longer: 22.2 s against 26.4 s. It joins positions to bars, and the scan of the
+bars is filtered to the trade dates the positions touch, which is 14 dates in both runs. A longer
+history of ticks does not make the join to positions slower.
+
 The one position without market data is the sample's overnight trade: the invented session
 runs from 13:30 to 21:30 UTC and that trade is outside it.
 
 THE JOIN OF POSITIONS TO BARS, FROM THE PHYSICAL PLAN
-Column numbers and storage locations are left out. Nothing else is changed.
+The same in both runs. Column numbers and storage locations are left out. Nothing else is changed.
 
 PhotonBroadcastHashJoin [root, contract_month, trade_date, minute_utc], [root, contract_month, trade_date, minute_utc], Inner, BuildRight
   left, read as it streams past:
@@ -31,8 +50,8 @@ PhotonBroadcastHashJoin [root, contract_month, trade_date, minute_utc], [root, c
         PhotonScan parquet journal_sample.scale_gold.positions
 
 The bars are joined on an equality, with the positions as the broadcast side, and the scan of
-the bars carries a partition filter on the trade dates the positions touch: 14 of the 60 dates
-that were generated. No sort-merge join and no nested-loop join appears anywhere in the plan.
+the bars carries a partition filter on the trade dates the positions touch: 14 dates, out of 60
+generated in the first run and 250 in the second. No sort-merge join and no nested-loop join appears anywhere in the plan.
 
 == Photon Explanation ==
 The query is fully supported by Photon.
