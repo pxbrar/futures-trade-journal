@@ -123,3 +123,24 @@ def test_rules_for_every_account_and_an_accounts_own_line():
     assert table["SIM-0102"]["breaches"] == []
     no_rules = {a["account"]: a for a in reference.account_table(reference.keep_positions(fills, S)["positions"], dataclasses.replace(S, accounts={}))}
     assert all(a["breaches"] == [] for a in no_rules.values())
+
+
+def test_recent_form_falls_from_a_high_and_hold_times_by_hand():
+    results = [("100", 10), ("-50", 20), ("-80", 30), ("200", 40), ("-30", 50), ("-30", 60), ("10", 70)]
+    closed = [{"net": D(net), "seconds_held": seconds} for net, seconds in results]
+    # Windows of three end at decisions 3 to 7 with nets -30, 70, 90, 140 and -50.
+    assert reference.form(closed, 3) == {"window": 3, "last_decisions": 3, "last_wins": 1, "last_net": D("-50"),
+                                         "best_net": D("140"), "best_ended_at": 6, "worst_net": D("-50"), "worst_ended_at": 7}
+    short = reference.form(closed, 8)  # fewer decisions than the window: the last line still reads, and there is no full window to rank
+    assert (short["last_decisions"], short["last_wins"], short["last_net"], short["best_ended_at"], short["worst_net"]) == (7, 3, D("120"), None, None)
+    # Running total 100, 50, -30, 170, 140, 110, 120. Highs 100, 100, 100, 170, 170, 170, 170. So below a high at 2 to 3 and at 5 to 7.
+    falls = reference.drawdowns(closed)
+    assert falls["count"] == 2 and falls["now_below"] == D("50")
+    assert falls["deepest"] == {"first_below": 2, "lowest_at": 3, "last_below": 3, "decisions_below": 2, "depth": D("130"), "recovered": True}
+    assert falls["longest"] == {"first_below": 5, "lowest_at": 6, "last_below": 7, "decisions_below": 3, "depth": D("60"), "recovered": False}
+    assert reference.form([], 3) is None and reference.drawdowns([]) == {"count": 0, "deepest": None, "longest": None, "now_below": D("0")}
+    # Percentiles interpolate between neighbours: a quarter of the way from 10 to 20 to 30 to 40 is 17.5.
+    assert [reference.percentile([10, 20, 30, 40], p) for p in (0.25, 0.5, 0.75)] == [17.5, 25.0, 32.5] and reference.percentile([7], 0.75) == 7.0
+    held = reference.hold_times(closed)
+    assert held["won"] == {"decisions": 3, "quarter_under": 25.0, "half_under": 40.0, "three_quarters_under": 55.0, "longest": 70}  # 10, 40, 70
+    assert held["lost"] == {"decisions": 4, "quarter_under": 27.5, "half_under": 40.0, "three_quarters_under": 52.5, "longest": 60}  # 20, 30, 50, 60

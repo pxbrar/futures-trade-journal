@@ -127,6 +127,37 @@ def evaluation_line(e: dict) -> str:
     return f"open: {net}, {days}{room}"
 
 
+OUTCOME_ORDER = ["won", "lost", "flat"]
+
+
+def form_lines(f: dict) -> list[str]:
+    """Recent form, falls from a high and time in a trade. These come from SQL in the job and from loops in plain Python."""
+    lines = []
+    recent = f.get("form")
+    if recent:
+        lines += ["", "RECENT FORM", f"last {recent['last_decisions']} decisions: won {recent['last_wins']} ({pct(Decimal(recent['last_wins']) / recent['last_decisions'])}), net {money(recent['last_net'])}"]
+        if recent["best_ended_at"] is not None:
+            lines.append(f"best {recent['window']} in a row: net {money(recent['best_net'])}, ending at decision {recent['best_ended_at']}")
+            lines.append(f"worst {recent['window']} in a row: net {money(recent['worst_net'])}, ending at decision {recent['worst_ended_at']}")
+    falls = f.get("drawdowns")
+    if falls and falls["count"]:
+        deepest, longest = falls["deepest"], falls["longest"]
+        lines += ["", "FALLS FROM A HIGH", f"times below a high: {falls['count']}, below the high now by {money(falls['now_below'])}"]
+        lines.append(
+            f"deepest: {money(deepest['depth'])}, below from decision {deepest['first_below']} to {deepest['last_below']}, lowest at {deepest['lowest_at']}, "
+            f"{'back at the high afterwards' if deepest['recovered'] else 'not back at the high yet'}"
+        )
+        lines.append(f"longest: {longest['decisions_below']} decisions below a high, from decision {longest['first_below']}, {'back at the high afterwards' if longest['recovered'] else 'not back at the high yet'}")
+    held = f.get("hold_times") or {}
+    if held:
+        lines += ["", "TIME IN A TRADE, SECONDS"]
+        for outcome in [o for o in OUTCOME_ORDER if o in held]:
+            h = held[outcome]
+            lines.append(f"  {outcome}: {h['decisions']}, a quarter within {num(h['quarter_under'], '0.1')}, half within {num(h['half_under'], '0.1')}, "
+                         f"three quarters within {num(h['three_quarters_under'], '0.1')}, longest {h['longest']}")
+    return lines
+
+
 def render(f: dict, title: str = "", checks: list[dict] | None = None) -> str:
     c = f["compare"]
     status = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(f["account_status"].items())) or "none"
@@ -170,6 +201,7 @@ def render(f: dict, title: str = "", checks: list[dict] | None = None) -> str:
     lines += _performance("positions", f["by_position"])
     lines.append(f"median seconds in a trade: {num(f['median_seconds_held'], '1')}")
     lines.append(f"average gap between copied entries, in ticks: {num(f['copy_spread_ticks'])}")
+    lines += form_lines(f)
     if f["plan"]:
         plan = f["plan"]
         lines += ["", "THE PLAN"]

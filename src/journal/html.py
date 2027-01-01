@@ -297,6 +297,31 @@ def heat_bars(f: dict, W: int = HALF) -> str:
 # --------------------------------------------------------------------------- tables
 
 
+def _form(f: dict) -> str:
+    """Recent form, falls from a high and time in a trade, as tiles. These figures come from SQL views in the job."""
+    tiles = []
+    recent, falls, held = f.get("form"), f.get("drawdowns"), f.get("hold_times") or {}
+    if recent:
+        tiles.append(_tile(f"Last {recent['last_decisions']} decisions", pct(Decimal(recent["last_wins"]) / recent["last_decisions"]), f"Won {recent['last_wins']}. Net {money(recent['last_net'])}."))
+        if recent["best_ended_at"] is not None:
+            tiles.append(_tile(f"Best {recent['window']} in a row", money(recent["best_net"]), f"Ending at decision {recent['best_ended_at']}."))
+            tiles.append(_tile(f"Worst {recent['window']} in a row", money(recent["worst_net"]), f"Ending at decision {recent['worst_ended_at']}."))
+    if falls and falls["count"]:
+        deepest, longest = falls["deepest"], falls["longest"]
+        tiles.append(_tile("Deepest fall from a high", money(deepest["depth"]),
+                           f"Below from decision {deepest['first_below']} to {deepest['last_below']}. {'Back at the high afterwards' if deepest['recovered'] else 'Not back at the high yet'}."))
+        tiles.append(_tile("Longest time below a high", f"{longest['decisions_below']} decisions", f"{falls['count']} falls in all. Below the high now by {money(falls['now_below'])}."))
+    for outcome, label in (("won", "Winners held"), ("lost", "Losers held")):
+        if outcome in held:
+            h = held[outcome]
+            tiles.append(_tile(label, f"{num(h['half_under'], '0.1')} s", f"Half closed within this. Three quarters within {num(h['three_quarters_under'], '0.1')} s, longest {h['longest']} s."))
+    if not tiles:
+        return ""
+    return ('<section class="card"><h2>Recent form and falls from a high</h2>'
+            '<p class="say">The running total above, measured: the latest stretch of decisions beside the best and worst stretch of the same length, every time the total sat below a high, and how long winners and losers were held.</p>'
+            f'<div class="tiles four">{"".join(tiles)}</div></section>')
+
+
 def _evaluations(f: dict) -> str:
     """Each account against its evaluation rules: a tile an account, and the same as a table. Nothing is drawn when no account has any."""
     tiles, rows = [], []
@@ -493,6 +518,7 @@ def render(f: dict, decisions: list[dict], title: str = "", checks: list[dict] |
 <p class="say">Each step is one decision, counted once even when it was copied to several accounts. Hover, or focus the chart and use the arrow keys.</p>
 {both(lambda w: running_total_chart(decisions, w), FULL)}
 {_twin(_performance_table("Trade date", f["dates"]))}</section>
+{_form(f)}
 <div class="pair">
 <section class="card"><h2>Net by number in the day</h2>
 <p class="say">The first, second and third decision of each trade date, and everything after.</p>

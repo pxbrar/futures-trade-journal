@@ -77,6 +77,9 @@ Fill times are local wall-clock times with no zone. Tick times are UTC. Nothing 
 **Time-range joins are turned into equality joins.**
 Excursions, the replay and the fill check all ask for the bars between two times. Written as a range condition, that compares every position with every bar. Each position is expanded into the minutes it spans, joined on contract and minute, then narrowed to the exact seconds. Changes if positions were held for days: the unit would be the hour or the trade date.
 
+**The small side of a join is broadcast, and the big side is read by trade date.**
+Fills, positions and decisions are thousands of rows. Bars are millions. Left to itself the engine sorts and shuffles both sides of a join, or broadcasts the wrong one. So every join to the bars goes through one function. It works out which trade dates the small side touches and filters the bars to that list, which the scan turns into a partition filter. It then broadcasts the small side, so each bar is looked up in a hash table as it is read. A position that meets no bar is put back afterwards with a left join between two small frames. `tests/test_plans.py` reads the physical plan and fails if either property is lost. Changes if the small side stops being small, such as every account of a firm at once: the hint comes off and the join is a sort-merge on contract, trade date and minute.
+
 **The replay scans once and answers every pair.**
 For each entry, one pass over the seconds after it records the first second the market reached each target distance and each stop distance. A pair of target and stop is then the earlier of two times. Adding a target or a stop to the grid adds a column, not a pass. The fill rule (the market must trade through the target, or only touch it) and the horizon are settings.
 
@@ -97,6 +100,12 @@ A random number generator in Spark and one in Python will never agree. The decis
 
 **The breakdowns and the facts are SQL views.**
 `sql/` holds them as plain files with placeholders for the schema names. The Python builds tables; the SQL shapes them for reading. The report reads the views, so the comparison with plain Python tests the SQL. Anyone with the catalog can query `marts.fact_decision` without reading any Python.
+
+**What is asked of the result is SQL. What builds the result is PySpark.**
+Keeping the book and joining it to the market are long chains of steps that share helpers and settings, and they are tested function by function, so they are PySpark. Rolling form, stretches below a high, hold-time quartiles and every breakdown are questions asked of finished tables, and they are SQL views: anyone with the catalog can read them, change them, or point a dashboard at them. The report reads the views, and plain Python computes each figure again, so a mistake in a view shows up as a report line that differs.
+
+**The load test generates its data with the engine it is testing.**
+A hundred million prints cannot come from a Python loop on the driver. `spark.range` makes one row a print on the executors, a hash of the row number decides each step, and a running total inside each trade date turns the steps into a random walk. The same seed gives the same tape on any cluster. The load test runs the daily job's own functions on it, in schemas of its own, and refuses to run anywhere that real exports live.
 
 **Checks have a severity and a history.**
 A rejected tick line should be seen, not stop the run. A trade that differs from NinjaTrader with no known cause should stop it. Each check is `fail` or `warn`, each result is pass, fail or not checked, and every run's results are appended to `ops.check_history`. Only a failed `fail` check stops the run.

@@ -46,6 +46,7 @@ ANALYSIS_DEFAULTS = {
                 "volatility_bands": [40, 80]},
     "one_account": {"max_decisions_per_day": [2, 3, 5], "stop_after_consecutive_losses": [1, 2, 3], "stop_after_daily_loss": [200, 400, 600]},
     "monte_carlo": {"paths": 2000, "decisions": 100, "seed": 7},
+    "form": {"window": 20},
 }
 
 
@@ -180,6 +181,8 @@ def load(private: str | pathlib.Path | None = None, config: pathlib.Path | None 
     unknown = set(loaded["analysis.yml"]) - set(ANALYSIS_DEFAULTS)
     if unknown:
         problems.append(f"analysis.yml has sections the journal does not know: {sorted(unknown)}")
+    if not (isinstance(analysis["form"]["window"], int) and analysis["form"]["window"] >= 2):
+        problems.append("analysis.yml form.window must be a whole number, 2 or more")
     if analysis["replay"]["target_fill"] not in ("touch", "through"):
         problems.append("analysis.yml replay.target_fill must be touch or through")
     try:

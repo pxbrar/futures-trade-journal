@@ -1,0 +1,20 @@
+[project]
+name = "futures-trade-journal"
+version = "1.0.0"
+description = "NinjaTrader exports to a reconciled, market-aware record of every trading decision. PySpark and Spark SQL for Databricks, checked by a second calculation in plain Python."
+requires-python = ">=3.11"
+dependencies = ["pyyaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 180
+target-version = "py311"
+
+[tool.ruff.lint]
+# Syntax errors, unused and undefined names, and mutable or computed defaults.
+select = ["E9", "F", "B006", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"notebooks/*" = ["F821"]  # spark, dbutils and display are given to a notebook by Databricks

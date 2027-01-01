@@ -616,6 +616,71 @@ def _table(items: list[dict], by) -> list[dict]:
     return [{"group": k, **performance(v)} for k, v in sorted(groups.items(), key=lambda kv: str(kv[0]))]
 
 
+def form(closed: list[dict], window: int) -> dict | None:
+    """The last `window` decisions, and the best and the worst full window there has been. Ties go to the earlier window."""
+    if not closed:
+        return None
+    nets = [d["net"] for d in closed]
+    last = nets[-window:]
+    out = {"window": window, "last_decisions": len(last), "last_wins": sum(1 for n in last if n > 0), "last_net": sum(last, ZERO),
+           "best_net": None, "best_ended_at": None, "worst_net": None, "worst_ended_at": None}
+    windows = [(sum(nets[end - window:end], ZERO), end) for end in range(window, len(nets) + 1)]  # (net, number of the decision it ends at)
+    if windows:
+        out["best_net"], out["best_ended_at"] = max(windows, key=lambda w: (w[0], -w[1]))
+        out["worst_net"], out["worst_ended_at"] = min(windows, key=lambda w: (w[0], w[1]))
+    return out
+
+
+def drawdowns(closed: list[dict]) -> dict:
+    """Every stretch the running result spent below a high: how many, the deepest, the longest, and where it stands now."""
+    total = high = ZERO
+    stretches, current = [], None
+    for number, d in enumerate(closed, 1):
+        total += d["net"]
+        high = max(high, total)
+        fall = high - total
+        if fall > 0:
+            if current is None:
+                current = {"first_below": number, "lowest_at": number, "last_below": number, "decisions_below": 0, "depth": fall, "recovered": False}
+                stretches.append(current)
+            current["decisions_below"] += 1
+            current["last_below"] = number
+            if fall > current["depth"]:
+                current["depth"], current["lowest_at"] = fall, number
+        elif current is not None:
+            current["recovered"] = True
+            current = None
+    return {
+        "count": len(stretches),
+        "deepest": min(stretches, key=lambda x: (-x["depth"], x["first_below"])) if stretches else None,
+        "longest": min(stretches, key=lambda x: (-x["decisions_below"], x["first_below"])) if stretches else None,
+        "now_below": high - total,
+    }
+
+
+def percentile(ordered: list, p: float) -> float:
+    """An exact percentile that interpolates between the two values around it, as Spark SQL's PERCENTILE does."""
+    position = (len(ordered) - 1) * p
+    low = int(position)
+    if low + 1 >= len(ordered):
+        return float(ordered[low])
+    return float(ordered[low]) + (float(ordered[low + 1]) - float(ordered[low])) * (position - low)
+
+
+def hold_times(closed: list[dict]) -> dict:
+    """How long winners and losers were held: quartiles of the seconds from entry to exit."""
+    groups = defaultdict(list)
+    for d in closed:
+        if d["seconds_held"] is not None:
+            groups["won" if d["net"] > 0 else "lost" if d["net"] < 0 else "flat"].append(d["seconds_held"])
+    out = {}
+    for outcome, seconds in groups.items():
+        seconds.sort()
+        out[outcome] = {"decisions": len(seconds), "quarter_under": percentile(seconds, 0.25), "half_under": percentile(seconds, 0.5),
+                        "three_quarters_under": percentile(seconds, 0.75), "longest": seconds[-1]}
+    return out
+
+
 def plan_breakeven(positions: list[Position], settings: Settings) -> dict | None:
     """The win rate the plan's own target and stop need, before and after commission."""
     plan = settings.playbook
@@ -755,6 +820,9 @@ def build_facts(files, skipped, loaded, nt, kept, check, settings: Settings) -> 
         "account_table": accounts,
         "median_seconds_held": _median([d["seconds_held"] for d in closed_decisions]),
         "copy_spread_ticks": _mean([d["entry_spread_ticks"] for d in closed_decisions if d["accounts"] > 1]),
+        "form": form(closed_decisions, int(settings.analysis["form"]["window"])),
+        "drawdowns": drawdowns(closed_decisions),
+        "hold_times": hold_times(closed_decisions),
         # kept for the tests and the chart, not printed
         "_decisions": decisions,
         "_positions": counted,

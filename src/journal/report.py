@@ -159,6 +159,30 @@ def monte_carlo(spark, env: Env, settings: Settings) -> dict | None:
     return out
 
 
+def recent(spark, env: Env) -> dict:
+    """Recent form, falls from a high and time in a trade, read from the SQL views in sql/70_form.sql."""
+    t = lambda name: spark.table(env.table(name))  # noqa: E731
+    latest_window = t("marts.form").first()
+    form = None if latest_window is None else {
+        "window": latest_window["window_size"], "last_decisions": latest_window["last_decisions"], "last_wins": latest_window["last_wins"], "last_net": _dec(latest_window["last_net"]),
+        "best_net": _dec(latest_window["best_net"]), "best_ended_at": latest_window["best_ended_at"], "worst_net": _dec(latest_window["worst_net"]), "worst_ended_at": latest_window["worst_ended_at"],
+    }
+    stretches = [
+        {"rank": (r["deepest_rank"], r["longest_rank"]), "first_below": r["first_below"], "lowest_at": r["lowest_at"], "last_below": r["last_below"],
+         "decisions_below": r["decisions_below"], "depth": _dec(r["depth"]), "recovered": r["recovered"]}
+        for r in t("marts.drawdowns").where("deepest_rank = 1 OR longest_rank = 1").collect()
+    ]
+    picked = lambda which: next(({k: v for k, v in x.items() if k != "rank"} for x in stretches if x["rank"][which] == 1), None)  # noqa: E731
+    latest = t("marts.equity").orderBy(F.col("number").desc()).select("fall_from_high").first()
+    drawdowns = {"count": t("marts.drawdowns").count(), "deepest": picked(0), "longest": picked(1), "now_below": _dec(latest["fall_from_high"]) if latest else ZERO}
+    hold_times = {
+        r["outcome"]: {"decisions": r["decisions"], "quarter_under": r["quarter_under"], "half_under": r["half_under"],
+                       "three_quarters_under": r["three_quarters_under"], "longest": r["longest"]}
+        for r in t("marts.hold_times").collect()
+    }
+    return {"form": form, "drawdowns": drawdowns, "hold_times": hold_times}
+
+
 def facts(spark, env: Env, settings: Settings) -> dict:
     t = lambda name: spark.table(env.table(name))  # noqa: E731
     kinds = {r["kind"]: r["count"] for r in t(ingest.LEDGER).groupBy("kind").count().collect()}
@@ -270,6 +294,7 @@ def facts(spark, env: Env, settings: Settings) -> dict:
         "account_table": account_rows,
         "median_seconds_held": _dec(d["median_seconds"]),
         "copy_spread_ticks": _dec(d["spread"]),
+        **recent(spark, env),
         **market.facts(spark, env),
         "fills_inside": verdicts.get("inside", 0),
         "fills_outside": verdicts.get("outside", 0),

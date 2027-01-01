@@ -23,7 +23,7 @@ from pyspark.sql import functions as F
 from . import gold, market
 from .config import Env
 from .settings import Settings
-from .silver import FILLS, instruments_frame
+from .silver import FILLS, instruments_frame, trade_date
 
 FILL_CHECK = "ops.fill_market_check"
 EXCURSIONS = "gold.excursions"
@@ -48,6 +48,22 @@ def _seconds(value: int) -> Column:
     return F.expr(f"make_dt_interval(0, 0, 0, {int(value)})")
 
 
+def _meet(bars: DataFrame, small: DataFrame, at: str, settings: Settings) -> DataFrame:
+    """The bars a small frame asks for, joined to it on contract and `at` (minute_utc or second_utc).
+
+    `small` is fills, positions or decisions expanded into the seconds or minutes they span:
+    thousands of rows against millions of bars. Two things keep the bars cheap to read.
+    Only the trade dates `small` touches are read: the bars are partitioned by trade date and
+    the dates are handed over as a list, so the scan skips every other partition. And `small`
+    is broadcast, so each bar is looked up in a hash table where it is read, and the bars are
+    never shuffled or sorted. Rows of `small` that meet no bar are not in the result.
+    """
+    dated = small.withColumn("trade_date", trade_date(F.col(at), settings))
+    dates = [r["trade_date"] for r in dated.select("trade_date").distinct().collect()]
+    wanted = bars.where(F.col("trade_date").isin(dates)).select(*dict.fromkeys([*CONTRACT, "trade_date", at, "second_utc", "high", "low", "last"]))
+    return wanted.join(F.broadcast(dated), [*CONTRACT, "trade_date", at])
+
+
 # --------------------------------------------------------------------------- is each fill where the market was
 
 
@@ -56,10 +72,11 @@ def check_fills(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFra
     rule = settings.analysis["market"]
     reach, slack = int(rule["fill_check_seconds"]), float(rule["fill_check_ticks"])
     fills = spark.table(env.table(FILLS)).where("size(failed_rules) = 0").select("account", "execution_id", *CONTRACT, "price", "tick_size", "fill_time_utc")
-    near = fills.withColumn("second_utc", F.explode(F.sequence(F.col("fill_time_utc") - _seconds(reach), F.col("fill_time_utc") + _seconds(reach), F.expr("interval 1 second"))))
-    seen = near.join(bars.select(*CONTRACT, "second_utc", "high", "low"), [*CONTRACT, "second_utc"], "left").groupBy(
-        "account", "execution_id", *CONTRACT, "price", "tick_size", "fill_time_utc"
-    ).agg(F.count("low").alias("seconds_seen"), F.min("low").alias("market_low"), F.max("high").alias("market_high"))
+    near = fills.select("account", "execution_id", *CONTRACT, F.explode(
+        F.sequence(F.col("fill_time_utc") - _seconds(reach), F.col("fill_time_utc") + _seconds(reach), F.expr("interval 1 second"))).alias("second_utc"))
+    around = _meet(bars, near, "second_utc", settings).groupBy("account", "execution_id").agg(
+        F.count("low").alias("seconds_seen"), F.min("low").alias("market_low"), F.max("high").alias("market_high"))
+    seen = fills.join(around, ["account", "execution_id"], "left").withColumn("seconds_seen", F.coalesce(F.col("seconds_seen"), F.lit(0)))
     allowed = F.col("tick_size") * F.lit(slack)
     verdict = (
         F.when(F.col("seconds_seen") == 0, "no_market_data")
@@ -72,7 +89,7 @@ def check_fills(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFra
 # --------------------------------------------------------------------------- how far each position went
 
 
-def excursions(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFrame:
+def excursions_frame(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFrame:
     """For every closed position: the best and the worst it saw, in ticks from its average entry.
 
     Fill times are known to the second, so only the seconds strictly between the entry and the
@@ -83,13 +100,16 @@ def excursions(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFram
         .select("account", "first_execution_id", *CONTRACT, "side", "avg_entry", "opened_utc", "closed_utc", "ticks")
         .join(F.broadcast(instruments_frame(spark, settings).select("root", "tick_size")), "root")
     )
-    spanned = positions.withColumn("minute_utc", _minutes(F.col("opened_utc"), F.col("closed_utc")))
+    spanned = positions.select("account", "first_execution_id", *CONTRACT, "opened_utc", "closed_utc", _minutes(F.col("opened_utc"), F.col("closed_utc")).alias("minute_utc"))
     between = (F.col("second_utc") > F.col("opened_utc")) & (F.col("second_utc") < F.col("closed_utc"))
-    seen = spanned.join(bars.select(*CONTRACT, "minute_utc", "second_utc", "high", "low"), [*CONTRACT, "minute_utc"], "left").groupBy(
-        "account", "first_execution_id", "side", "avg_entry", "ticks", "tick_size"
-    ).agg(
-        (F.count("second_utc") > 0).alias("covered"), F.max(F.when(between, F.col("high"))).alias("_high"), F.min(F.when(between, F.col("low"))).alias("_low"),
+    met = _meet(bars, spanned, "minute_utc", settings).groupBy("account", "first_execution_id").agg(
+        F.lit(True).alias("covered"), F.max(F.when(between, F.col("high"))).alias("_high"), F.min(F.when(between, F.col("low"))).alias("_low"),
         F.count(F.when(between, 1)).alias("seconds_seen"),
+    )
+    # A position that met no bar at all is kept, and says it has no market data.
+    seen = (
+        positions.join(met, ["account", "first_execution_id"], "left")
+        .withColumn("covered", F.coalesce(F.col("covered"), F.lit(False))).withColumn("seconds_seen", F.coalesce(F.col("seconds_seen"), F.lit(0)))
     )
     long = F.col("side") == "Long"
     best = F.when(long, F.col("_high") - F.col("avg_entry")).otherwise(F.col("avg_entry") - F.col("_low")) / F.col("tick_size")
@@ -100,7 +120,11 @@ def excursions(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFram
         F.when(F.col("covered"), F.greatest(zero, F.col("ticks"), F.coalesce(best, zero)).cast("decimal(28,10)")).alias("mfe_ticks"),
         F.when(F.col("covered"), F.greatest(zero, -F.col("ticks"), F.coalesce(worst, zero)).cast("decimal(28,10)")).alias("mae_ticks"),
     )
-    return _save(out, spark, env, EXCURSIONS)
+    return out
+
+
+def excursions(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFrame:
+    return _save(excursions_frame(spark, env, settings, bars), spark, env, EXCURSIONS)
 
 
 # --------------------------------------------------------------------------- the same entries with other targets and stops
@@ -128,7 +152,7 @@ def replay(spark, env: Env, settings: Settings, bars: DataFrame) -> DataFrame:
     favour = F.when(long, F.col("high") - F.col("leader_avg_entry")).otherwise(F.col("leader_avg_entry") - F.col("low")) / F.col("tick_size")
     against = F.when(long, F.col("leader_avg_entry") - F.col("low")).otherwise(F.col("high") - F.col("leader_avg_entry")) / F.col("tick_size")
     after = (
-        spanned.join(bars.select(*CONTRACT, "minute_utc", "second_utc", "high", "low", "last"), [*CONTRACT, "minute_utc"])
+        _meet(bars, spanned, "minute_utc", settings)
         .where((F.col("second_utc") > F.col("opened_utc")) & (F.col("second_utc") <= until))
         .withColumn("_favour", favour).withColumn("_against", against)
     )

@@ -43,6 +43,20 @@ positions: 235, won 137, lost 98, flat 0
 median seconds in a trade: 58
 average gap between copied entries, in ticks: 2.05
 
+RECENT FORM
+last 20 decisions: won 14 (70.0%), net $1,040.20
+best 20 in a row: net $1,624.70, ending at decision 141
+worst 20 in a row: net -$2,527.10, ending at decision 80
+
+FALLS FROM A HIGH
+times below a high: 5, below the high now by $3,019.30
+deepest: $4,761.90, below from decision 61 to 152, lowest at 113, not back at the high yet
+longest: 92 decisions below a high, from decision 61, not back at the high yet
+
+TIME IN A TRADE, SECONDS
+  won: 82, a quarter within 20.0, half within 51.5, three quarters within 104.8, longest 243
+  lost: 70, a quarter within 24.5, half within 79.5, three quarters within 166.0, longest 247
+
 THE PLAN
 target 16 ticks, stop 24 ticks
 win rate the plan needs to break even: 60.0% before commission, 61.6% after

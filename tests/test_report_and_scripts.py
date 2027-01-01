@@ -158,7 +158,8 @@ def test_every_job_task_points_at_a_notebook_that_exists_and_reads_both_paramete
     tasks, graph = 0, {}
     for path in sorted((ROOT / "resources").glob("*.yml")):
         for job in yaml.safe_load(path.read_text(encoding="utf-8"))["resources"]["jobs"].values():
-            assert [p["name"] for p in job["parameters"]] == ["catalog", "data"]
+            extra = ["days", "ticks_per_day"] if path.name == "journal_scale_job.yml" else []  # the load test takes its size as well
+            assert [p["name"] for p in job["parameters"]] == ["catalog", "data", *extra]
             for task in job["tasks"]:
                 notebook = (path.parent / task["notebook_task"]["notebook_path"]).resolve()
                 source = notebook.read_text(encoding="utf-8")
@@ -168,15 +169,18 @@ def test_every_job_task_points_at_a_notebook_that_exists_and_reads_both_paramete
                 assert ".cache()" not in source and "sparkContext" not in source  # neither is allowed on serverless compute
                 graph[task["task_key"]] = sorted(d["task_key"] for d in task.get("depends_on", []))
                 tasks += 1
-    assert tasks == 5
+    assert tasks == 6
     # Fills and ticks do not depend on each other. The analysis needs both, and the report needs the analysis.
-    assert graph == {"setup": [], "fills": [], "ticks": [], "analysis": ["fills", "ticks"], "report": ["analysis"]}
+    # The load test is a job of its own and no task of the daily job waits on it.
+    assert graph == {"setup": [], "fills": [], "ticks": [], "analysis": ["fills", "ticks"], "report": ["analysis"], "scale": []}
 
 
 def test_nothing_the_job_runs_uses_what_serverless_compute_forbids():
     for path in (ROOT / "src" / "journal").glob("*.py"):
         source = re.sub(r'""".*?"""', "", path.read_text(encoding="utf-8"), flags=re.S)
         assert ".cache()" not in source and ".persist(" not in source and "sparkContext" not in source and ".rdd" not in source, path.name
+        # Nothing is a Python function run row by row: every calculation is an expression the engine can plan.
+        assert "udf(" not in source and "applyInPandas" not in source and "mapInPandas" not in source, path.name
 
 
 def test_real_exports_and_private_settings_cannot_be_committed():

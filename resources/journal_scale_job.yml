@@ -1,0 +1,20 @@
+# A load test, run by hand. It generates ticks inside Spark and times the market pipeline on them.
+# It writes only to schemas that start with scale_, beside the invented sample.
+resources:
+  jobs:
+    journal_scale:
+      name: journal_scale
+      description: Generates days x ticks_per_day prints for each sample contract, builds one-second bars from them and joins them to the sample's positions. Prints row counts and seconds for each step.
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: data
+          default: ${var.data}
+        - name: days
+          default: "60"
+        - name: ticks_per_day
+          default: "250000"
+      tasks:
+        - task_key: scale
+          notebook_task:
+            notebook_path: ../notebooks/05_scale.py

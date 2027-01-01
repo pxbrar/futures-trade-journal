@@ -219,6 +219,58 @@ def test_the_sql_views_agree_with_each_other_and_with_the_tables(sample_run):
     assert rules == facts["rules"] and {r["breach"] for r in view("entry_conditions").collect()} == {"volatility_too_high", "not_with_trend"}
 
 
+def test_form_falls_and_hold_times_in_sql_are_the_same_as_plain_python(spark, sample_run):
+    import dataclasses
+
+    from journal import marts
+
+    ours, theirs = sample_run["spark_facts"], sample_run["python_facts"]
+    assert ours["form"] == theirs["form"] and ours["drawdowns"] == theirs["drawdowns"] and ours["hold_times"] == theirs["hold_times"]
+    assert ours["form"]["window"] == 20 and ours["drawdowns"]["count"] >= 2 and set(ours["hold_times"]) >= {"won", "lost"}
+    closed = [d for d in theirs["_decisions"] if d["status"] == "closed"]
+    # The rolling view row by row: every window, not only the three the report prints.
+    rolling = sample_run["table"]("marts.rolling").orderBy("number").collect()
+    assert len(rolling) == len(closed)
+    for row in rolling:
+        window = closed[max(0, row["number"] - 20):row["number"]]
+        assert (row["in_window"], row["wins_in_window"]) == (len(window), sum(1 for d in window if d["net"] > 0)) and close(row["net_in_window"], sum(d["net"] for d in window))
+    # Every stretch below a high is one row, none overlap, and together they are every decision below a high.
+    stretches = sample_run["table"]("marts.drawdowns").orderBy("first_below").collect()
+    below = sample_run["table"]("marts.equity").where("fall_from_high > 0").count()
+    assert sum(r["decisions_below"] for r in stretches) == below and all(a["last_below"] < b["first_below"] for a, b in zip(stretches, stretches[1:]))
+    assert all(r["recovered"] for r in stretches[:-1]) and sorted(r["deepest_rank"] for r in stretches) == list(range(1, len(stretches) + 1))
+    # Other window sizes, one of them longer than the decisions there are. The views are put back afterwards.
+    env, base = sample_run["env"], sample_run["settings"]
+    try:
+        for window in (2, 7, len(closed) + 50):
+            marts.build(spark, env, dataclasses.replace(base, analysis={**base.analysis, "form": {"window": window}}))
+            assert report.recent(spark, env)["form"] == reference.form(closed, window)
+    finally:
+        marts.build(spark, env, base)
+    assert report.recent(spark, env)["form"] == theirs["form"]
+
+
+def test_the_dimensions_cover_every_fact_and_lineage_counts_every_layer(sample_run):
+    view = lambda name: sample_run["table"](f"marts.{name}")  # noqa: E731
+    positions, facts = view("fact_position"), sample_run["spark_facts"]
+    # Every fact row finds its date, its instrument and its account, and no dimension has a key twice.
+    assert positions.where("trade_date IS NOT NULL").join(view("dim_date"), "trade_date", "left_anti").count() == 0
+    assert positions.join(view("dim_instrument"), ["root", "instrument", "contract_month"], "left_anti").count() == 0
+    assert positions.join(view("dim_account"), "account", "left_anti").count() == 0
+    for name, key in (("dim_date", "trade_date"), ("dim_instrument", "instrument"), ("dim_account", "account")):
+        assert view(name).groupBy(key).count().where("count > 1").count() == 0, name
+    dates = view("dim_date").orderBy("trade_date").collect()
+    assert [r["trading_day"] for r in dates] == list(range(1, len(dates) + 1)) and {r["weekday_number"] for r in dates} <= {1, 2, 3, 4, 5}
+    assert {r["weekday"] for r in dates if r["weekday_number"] == 1} == {"Monday"}
+    accounts = {r["account"]: r for r in view("dim_account").collect()}
+    assert accounts["SIM-0909"]["counted"] is False and accounts["SIM-0909"]["positions"] is None and accounts["SIM-0101"]["shown_as"] == "…0101"
+    assert {r["root"]: r["tick_value"] for r in view("dim_instrument").collect()} == {"NQ": D("5"), "MNQ": D("0.5")}
+    lineage = {r["layer"]: r["row_count"] for r in view("lineage").orderBy("step").collect()}
+    assert len(lineage) == 10 and lineage["lots"] == facts["lots"] and lineage["decisions closed"] == facts["decisions"] and lineage["ticks"] == facts["tick_lines"]
+    assert lineage["fills that pass every rule"] == facts["fills"] and lineage["fills, newest version of each"] == facts["fills"] + facts["fills_rejected"]
+    assert lineage["export rows kept as they arrived"] >= lineage["fills, newest version of each"] and lineage["decisions"] >= lineage["decisions closed"]
+
+
 def test_the_sql_files_name_only_schemas_the_runner_knows():
     from journal import marts
     statements = marts.statements(config.Env(landing_root="/nowhere", catalog="journal"))

@@ -22,12 +22,13 @@ The whole page, with its hover read-outs and tables: [docs/sample-report.html](d
 
 | | |
 |---|---|
-| Tests | 118 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
+| Tests | 125 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
 | Sample | An invented market of 239,000 ticks and the invented trading done in it, in NinjaTrader's real file layouts, with awkward cases planted on purpose in both |
-| Two calculations | On the sample the Spark report and the plain-Python report are the same on all 216 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
+| Two calculations | On the sample the Spark report and the plain-Python report are the same on all 230 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
 | My own fills | Run on my own NinjaTrader exports on 1 January 2027, on local Spark and in plain Python. Every lot matched NinjaTrader's Trades export in count, net result and commission, every account reconciled, and the two reports were identical. The numbers are private |
 | My own tick data | Not yet. The market layer has only seen the invented ticks. The tick file format is taken from NinjaTrader's support forum, not from a file of my own |
-| Run in Databricks | Not yet. The bundle, two jobs and five notebooks are written and have tests, but nothing has run in a workspace |
+| Load test | Run on a 2-core machine on 1 January 2027: 10 million ticks generated and written in 28 seconds, rolled up to 576,000 one-second bars in 17 seconds, and joined to the sample's 235 positions in 14 seconds. Not yet run in Databricks |
+| Run in Databricks | Not yet. The bundle, three jobs and six notebooks are written and have tests, but nothing has run in a workspace |
 
 ## Four words
 
@@ -64,7 +65,8 @@ gold.positions  ->  gold.decisions  ->  gold.accounts, gold.account_days
         gold.monte_carlo_paths      the same decisions drawn again at random
         gold.evaluations            each account against its target, trailing drawdown and minimum days
                                |
-        marts.*  (SQL views)        fact_decision, fact_position, breakdowns, equity, plan_rules, copy_slippage
+        marts.*  (SQL views)        fact_decision, fact_position, breakdowns, equity, plan_rules, copy_slippage,
+                                    rolling, form, drawdowns, hold_times, dim_date, dim_instrument, dim_account, lineage
                                |
         ops.checks                  every check of the run, with a severity
         the report                  one page, and the same thing as text
@@ -105,19 +107,66 @@ X overlaps A, B and C, so there are three lots of 1, 2 and 2 contracts. NinjaTra
 
 `tests/test_book_math.py` runs this against the queue on random fills, with exits that close nothing and fills that share a second, for six seeds.
 
-## Six more things worth reading
+## Eight more things worth reading
 
 **Ticks that are only ever appended** (`market.py`). A tick has no ID, and exports overlap. Each file's ticks are rolled up to seconds on their own, and for every second the file with the most prints supplies that second. Bars are never updated in place: rebuilding a trade date appends a new build, and readers take the newest. A run that loads one new day reads one day of ticks, and every earlier build is still there to audit.
 
-**A time-range join the engine can hash** (`analysis.py`). Joining positions to bars on "between entry and exit" would compare every position with every bar. Each position is expanded into the minutes it spans, so the join is an equality on contract and minute, and only then narrowed to the exact seconds.
+**A time-range join the engine can hash, with the small side broadcast** (`analysis.py`, `_meet`). Joining positions to bars on "between entry and exit" would compare every position with every bar. Each position is expanded into the minutes it spans, so the join is an equality on contract, trade date and minute, and only then narrowed to the exact seconds. The positions are thousands of rows and the bars are millions, so the positions are broadcast and the bars are never shuffled. And the bars are partitioned by trade date, so the dates the positions touch are handed to the scan as a list and every other partition is skipped. `tests/test_plans.py` reads the physical plan and fails if the join stops being a broadcast hash join or the scan loses its partition filter.
 
 **A grid of what-ifs in one pass** (`analysis.py`, `replay`). For every entry, one scan of the seconds after it records the first second the market was far enough in favour for each target, and far enough against for each stop. Every pair of target and stop is then a comparison of two times.
 
 **The breakdowns are SQL** (`sql/`). The grouping columns are turned into rows, so one query measures every breakdown at once, with a 95% Wilson interval on each win rate and the longest run of losses found with a gaps-and-islands window. The report reads these views, so the tests that compare the report with plain Python test the SQL as well.
 
+**Drawdowns and recent form are SQL too** (`sql/70_form.sql`). The last 20 decisions ending at every decision is a window frame. The best and worst 20 there have been are a `QUALIFY` on a ranking. Every stretch spent below a high is gaps and islands again: count the decisions at a high so far, and each stretch has its own number. How long winners and losers were held is an exact percentile. Each is computed again in plain Python with a loop, and the report lines must match.
+
 **A Monte Carlo two engines can agree on** (`stats.py`). Which decision a path draws at a step is a hash of seed, path and step, not a random number generator. Spark and plain Python therefore draw exactly the same 200,000 numbers, and the two must print the same figures.
 
 **The market checks the clock** (`ops.py`). NinjaTrader writes fill times in the computer's local time with no zone, and tick times in UTC. If the time zone setting is wrong, fills stop lining up with the prints around them. That is a check that must pass, and a test sets the wrong zone to prove it fails.
+
+**A load test the engine generates itself** (`scale.py`). The sample's tick files are written by a Python loop, which is no way to make a hundred million prints. The load test makes them with `spark.range`: one row a print, a step of one tick or none from a hash of the row number, and a running total of the steps within each trade date. It then runs the same bar build and the same joins as the daily job and times each step.
+
+## Where each language does its work
+
+**SQL** (`sql/`, eight files of views, and the report reads them)
+
+| Technique | Where | What it answers |
+|---|---|---|
+| A window frame of the last N rows, with a named `WINDOW` | `70_form.sql`, `rolling` | The last 20 decisions, ending at every decision |
+| `QUALIFY` on `ROW_NUMBER` | `70_form.sql`, `form` | The best and the worst 20 in a row |
+| Gaps and islands | `70_form.sql`, `drawdowns`, and `30_breakdowns.sql` | Every stretch below a high, and the longest run of losses |
+| Aggregate `FILTER`, `MAX_BY` on a struct, `GROUP BY ALL` | `70_form.sql` | The low point of each stretch, the earliest on a tie |
+| Exact percentiles | `70_form.sql`, `hold_times` | How long winners and losers were held |
+| Columns turned into rows, then one grouped query with CTEs | `20_groups.sql`, `30_breakdowns.sql` | Every breakdown at once, each with a Wilson interval |
+| `LATERAL VIEW EXPLODE` | `50_rules.sql` | How often each plan rule was broken |
+| A fact joined to itself | `60_copies.sql` | What a copied entry cost beside its leader's |
+| Facts, dimensions and row counts by layer | `10_facts.sql`, `80_model.sql` | `fact_decision`, `fact_position`, `dim_date`, `dim_instrument`, `dim_account`, `lineage` |
+
+**PySpark** (`src/journal/`: `ingest`, `silver`, `gold`, `market`, `analysis`, `stats`, `scale`)
+
+| Technique | Where |
+|---|---|
+| Running totals, a running minimum, and first in first out as an overlap of ranges | `gold.book`, `gold.lots` |
+| Gaps and islands over fills, and over gaps in time | `gold.positions`, `gold.tag_decisions` |
+| Append-only partitioned tables with a build ID, rebuilt only where a load touched them | `market.build_bars`, `market.current_builds` |
+| A broadcast of the small side and a partition filter from a date list, both asserted against the physical plan | `analysis._meet`, `tests/test_plans.py` |
+| `sequence` and `explode` to turn a range join into an equality | `analysis.check_fills`, `analysis.excursions_frame`, `analysis.replay` |
+| Higher-order functions (`transform`, `zip_with`, `aggregate`, `filter`) over `collect_list` windows | `analysis.minute_features` |
+| A 42-cell grid from one scan: an array of structs exploded | `analysis.replay` |
+| Randomness from a hash, so a second engine can reproduce it | `stats.monte_carlo`, `scale.synthetic_ticks` |
+| Two walks of a balance in one pass of window functions | `stats.evaluations` |
+| Map-typed bronze rows, so a new export column needs no schema change | `ingest.py`, `silver.py` |
+| No Python function run row by row, no cache, no RDD: a test reads the source for them | `tests/test_report_and_scripts.py` |
+
+**Python** (no Spark needed)
+
+| What | Where |
+|---|---|
+| The whole calculation a second time: a queue, dataclasses, `Decimal` money, loops | `reference.py`, `reference_market.py` |
+| Reading NinjaTrader's files with the standard library only, strict about every value | `exports.py` |
+| Settings as frozen dataclasses, with every problem in the YAML reported at once | `settings.py` |
+| A self-contained HTML page with SVG charts drawn in code | `html.py` |
+| A seeded generator for a market and the trading done in it | `sample.py` |
+| Tests in pytest, lint with ruff, both on every push | `tests/`, `pyproject.toml`, `.github/workflows/tests.yml` |
 
 ## Two calculations, then NinjaTrader
 
@@ -157,6 +206,9 @@ The sample market is a random walk with stretches that lean one way, and the sam
 
 - **How many decisions, really.** 235 closed positions are 152 decisions. 42 decisions were copied to more than one account.
 - **The win rate, and what it has to beat.** 53.9% of decisions won. With 152 decisions the true rate is plausibly between 46.0% and 61.7%. The sample plan (16-tick target, 24-tick stop) needs 61.6% after commission.
+- **Recent form.** The last 20 decisions won 70.0% and made $1,040. The worst 20 in a row lost $2,527.
+- **Falls from a high.** The running total has been below a high five times. The deepest fall is $4,762, and it has not been made back.
+- **Time in a trade.** Half of the winners closed within 51.5 seconds and half of the losers within 79.5.
 - **Overtrading.** The first, second and third decision of each day each made money in total. The fourth and later ones lost $3,781.
 - **Day rules.** One account taking every decision once lost $1,793. Stopping for the day after two losses in a row would have kept 85 of the 152 decisions and made $1,230.
 - **How far trades went.** Half of the winners were never more than 3 ticks against. 14 of the 70 losers were first ahead by half the target or more.
@@ -216,7 +268,7 @@ I built this while applying for data engineering roles at a market operator. The
 | Ingestion pipelines for different kinds of data | CSV exports with a header, and headerless tick text that is far larger and is handled differently: typed on the way in, partitioned by trade date, rebuilt only where it changed |
 | Automated checks for completeness, accuracy and reliability | Row rules with the reason kept, a reconciliation against the source system's own figures, a cross-check between two sources that do not share a clock, a second independent calculation, and a checks table with severities that gates the run |
 | Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run on local Spark so far (see Status) |
-| Code review culture | 118 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
+| Code review culture | 125 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
 
 It is batch only. Nothing here is real time.
 
@@ -226,14 +278,15 @@ It is batch only. Nothing here is real time.
 - **Plain Python by hand** (`test_reference.py`, `test_reference_market.py`): small examples worked out on paper for lots, commission, break-even, ticks rolled up to seconds, excursions, the replay (touch against through, target and stop in one second), trend and volatility rank, day rules, Monte Carlo draws, the Wilson interval, and an evaluation passed, failed and left open, with and without open profit.
 - **Window functions against the queue** (`test_book_math.py`): random fills, six seeds.
 - **The whole job on the sample** (`test_pipeline.py`): every planted case, the same answer from both calculations, a second run that adds nothing, exports arriving one run at a time, a run with no Trades export, and a tampered Trades file that must fail the gate.
-- **The market layer** (`test_market.py`): every one-second bar the same in both, overlapping tick files, only the touched trade dates rebuilt, excursions, the replay grid and entry conditions the same in both, features that never look ahead, SQL views that add back up to the tables, the checks and the gate, the wrong time zone caught by the market, a run with no tick data, and each account's evaluation the same in both under several sets of rules, including an account the ticks only partly cover.
-- **The report and the wiring** (`test_report_and_scripts.py`): the page is well formed and fetches nothing, the page from Spark is the page from plain Python, no report shows a whole account number, every job task points at a notebook that exists, nothing the job runs uses what serverless compute forbids, sample and real data cannot share a catalog, and no data file can be committed.
+- **The market layer** (`test_market.py`): every one-second bar the same in both, overlapping tick files, only the touched trade dates rebuilt, excursions, the replay grid and entry conditions the same in both, features that never look ahead, SQL views that add back up to the tables, the rolling, drawdown and hold-time views row by row against plain Python and at three window sizes, every fact row finding its dimensions, the checks and the gate, the wrong time zone caught by the market, a run with no tick data, and each account's evaluation the same in both under several sets of rules, including an account the ticks only partly cover.
+- **The plans and the load test** (`test_plans.py`): the join of positions to bars is a broadcast hash join on an equality, the scans of bars and ticks carry a partition filter on the trade date, the load test's ticks are a random walk with no two prints at one time, the same seed gives the same tape, and it refuses to run beside real data.
+- **The report and the wiring** (`test_report_and_scripts.py`): the page is well formed and fetches nothing, the page from Spark is the page from plain Python, no report shows a whole account number, every job task points at a notebook that exists, nothing the job runs uses what serverless compute forbids or runs a Python function row by row, sample and real data cannot share a catalog, and no data file can be committed.
 
 ## Layout
 
 ```
 config/          settings, instruments, playbook, accounts, analysis (sample values)
-sql/             the views: facts, groups, breakdowns, equity, rules, copy slippage
+sql/             the views: facts, groups, breakdowns, equity, rules, copy slippage, form and drawdowns, dimensions and lineage
 src/journal/
   exports.py            reading NinjaTrader's files, standard library only
   settings.py           the YAML, time zones and the trade date
@@ -242,6 +295,7 @@ src/journal/
   market.py             ticks to one-second bars, built per trade date
   analysis.py           fills against the market, excursions, replay, entry conditions
   stats.py              day rules, Monte Carlo and evaluation rules
+  scale.py              the load test: ticks generated by Spark, then the real pipeline
   marts.py              runs sql/
   ops.py                the checks and the gate
   report.py             facts read back from the tables and views
@@ -249,10 +303,10 @@ src/journal/
   text.py html.py       the report as text and as one self-contained page
   sample.py             the invented market and the trading done in it
   steps.py              the run
-notebooks/       00_setup, 01_fills, 02_ticks, 03_analysis, 04_report
-resources/       journal_setup and journal_daily, as code
+notebooks/       00_setup, 01_fills, 02_ticks, 03_analysis, 04_report, 05_scale
+resources/       journal_setup, journal_daily and journal_scale, as code
 scripts/         check_local.py (no Spark), run_local.py (local Spark)
-tests/           118 tests
+tests/           125 tests
 docs/            decisions.md, the sample report, run records
 ```
 
@@ -270,6 +324,7 @@ python scripts/check_local.py landing/sample --html landing/sample/report.html
 ```
 pip install -r requirements-dev.txt
 python -m pytest -q
+ruff check .
 python scripts/run_local.py
 ```
 
@@ -278,6 +333,7 @@ python scripts/run_local.py
 1. In Catalog Explorer, create a catalog named `journal_sample`.
 2. Add this repository as a Git folder. Open it, choose "Switch to associated bundle" and Deploy.
 3. Run the job `journal_setup`, then `journal_daily`. The report is the output of the `report` task.
+4. For the load test, run `journal_scale`. It prints how many ticks it wrote, how many bars it built and the seconds each step took. Change `days` and `ticks_per_day` with "Run now with different settings".
 
 ## Your own data
 
@@ -315,7 +371,7 @@ The folders `landing/` and `private/` and any file ending `.local.yml` are ignor
 - **Entry and Exit labels are trusted.** The job checks that a position never mixes directions. I have not seen how NinjaTrader exports a reversal done in one order.
 - **When a fill changes between exports, the job keeps the version loaded last, and the local script keeps the one in the later file name.** They agree when exports are loaded in name order.
 - **The trade date rule is the one for CME equity index futures** (17:00 Chicago). Holidays and early closes are not modelled. Four contracts are listed in `instruments.yml`.
-- **The size.** My fills are small. Ticks are not: a liquid future prints hundreds of thousands of times a day. The sample is 239,000 ticks, which is enough to test every path and is not a load test.
+- **The size.** My fills are small. Ticks are not: a liquid future prints hundreds of thousands of times a day. The sample is 239,000 ticks, which is enough to test every path. The load test has run at 10 million ticks on two cores, which shows the pipeline holds its shape and says nothing about a cluster. Its ticks are evenly spaced and move one tick at a time, which real ones do not.
 
 ## How it was built
 
