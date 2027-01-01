@@ -1,0 +1,6 @@
+# Contract terms by root symbol: the smallest price step and the dollar value of one full point.
+# Add a line for anything else you trade. A fill in a root not listed here is rejected, never guessed.
+NQ:  {name: E-mini Nasdaq-100,        tick_size: "0.25", point_value: "20"}
+MNQ: {name: Micro E-mini Nasdaq-100,  tick_size: "0.25", point_value: "2"}
+ES:  {name: E-mini S&P 500,           tick_size: "0.25", point_value: "50"}
+MES: {name: Micro E-mini S&P 500,     tick_size: "0.25", point_value: "5"}

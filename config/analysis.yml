@@ -1,0 +1,37 @@
+# How the market-data analysis is done. Any line left out takes the default in src/journal/settings.py.
+
+market:
+  time_zone: UTC                       # NinjaTrader exports historical data in UTC
+  fill_check_seconds: 2                # a fill is compared with the prints this many seconds either side of it
+  fill_check_ticks: 1                  # and may sit this many ticks outside them
+  fills_inside_market_at_least: 0.95   # below this share, something is wrong (usually the export time zone) and the run fails
+
+excursions:
+  heat_bands: [4, 8, 16, 24, 40]       # "how many winners were never more than N ticks against you"
+
+replay:                                # every decision's entry, replayed with other targets and stops
+  targets: [8, 12, 16, 20, 24, 32]     # ticks
+  stops: [12, 16, 24, 32, 40, 56, 70]  # ticks
+  horizon_minutes: 20                  # a replay that reaches neither is closed at the price this long after entry
+  target_fill: through                 # through: the market must trade past the target. touch: reaching it is enough
+
+context:                               # what the market was doing in the minute before each entry
+  ema_fast: 9                          # one-minute bars
+  ema_slow: 21
+  volatility_minutes: 10               # average one-minute range over this many minutes
+  volatility_rank_minutes: 120         # ranked from 0 to 100 against this much recent history
+  volatility_rank_min_history: 30
+  volatility_bands: [40, 80]
+
+one_account:                           # one account taking every decision once: what these day rules would have kept
+  max_decisions_per_day: [2, 3, 5]
+  stop_after_consecutive_losses: [1, 2, 3]
+  stop_after_daily_loss: [200, 400, 600]
+
+monte_carlo:                           # the same decisions drawn again at random, many times
+  paths: 2000
+  decisions: 100                       # how many decisions each path takes
+  seed: 7
+  evaluation:                          # optional: an account that passes at a profit target and fails at a trailing drawdown
+    profit_target: 3000
+    trailing_drawdown: 2500

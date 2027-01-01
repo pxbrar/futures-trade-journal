@@ -1,0 +1,36 @@
+# Fills and ticks are loaded side by side, since neither needs the other. The analysis joins them.
+# The report task runs the second calculation, records the checks and fails the run if one that
+# must pass did not.
+resources:
+  jobs:
+    journal_daily:
+      name: journal_daily
+      description: Loads new NinjaTrader exports and tick files, rebuilds the book, joins it to the market, and checks the result.
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: data
+          default: ${var.data}
+      tasks:
+        - task_key: fills
+          notebook_task:
+            notebook_path: ../notebooks/01_fills.py
+        - task_key: ticks
+          notebook_task:
+            notebook_path: ../notebooks/02_ticks.py
+        - task_key: analysis
+          depends_on:
+            - task_key: fills
+            - task_key: ticks
+          notebook_task:
+            notebook_path: ../notebooks/03_analysis.py
+        - task_key: report
+          depends_on:
+            - task_key: analysis
+          notebook_task:
+            notebook_path: ../notebooks/04_report.py
+      schedule:
+        # Weekdays at 17:15 Toronto time, after the session. Paused: exports are uploaded by hand, so run it when you have.
+        quartz_cron_expression: 0 15 17 ? * MON-FRI
+        timezone_id: America/Toronto
+        pause_status: PAUSED

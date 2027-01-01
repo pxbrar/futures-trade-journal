@@ -1,0 +1,13 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+# Real exports, real account rules and anything a run writes never go in the repository.
+landing/
+private/
+local_run/
+*.local.yml
+spark-warehouse/
+metastore_db/
+derby.log
+.databricks/
+.env

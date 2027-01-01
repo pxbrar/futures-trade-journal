@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  plain-python:
+    # Seconds, no Spark: reading the files, the worked examples, and the local script on the sample.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml pytest
+      - name: The plain-Python calculation against examples worked by hand
+        run: python -m pytest -q tests/test_exports.py tests/test_reference.py tests/test_reference_market.py
+      - name: The local script on the invented sample prints the stored report
+        run: |
+          python -c "import sys; sys.path.insert(0, 'src'); from journal import sample; sample.write_landing('landing/sample/exports', 'landing/sample/market')"
+          python scripts/check_local.py landing/sample --title "invented sample" > printed.txt
+          diff printed.txt docs/runs/sample-report.txt
+
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: The Spark job on the sample, every planted case, and Spark against plain Python
+        run: python -m pytest -q

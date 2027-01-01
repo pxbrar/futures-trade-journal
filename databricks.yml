@@ -1,0 +1,20 @@
+# Declarative Automation Bundle: the jobs, as code. Deploy from the workspace (Deploy on the Git folder)
+# or from a terminal with the Databricks CLI: databricks bundle deploy
+bundle:
+  name: futures-trade-journal
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog the jobs read and write
+    default: journal_sample
+  data:
+    description: sample (the invented exports) or real (your own exports, uploaded to the volume)
+    default: sample
+
+targets:
+  dev:
+    mode: development
+    default: true

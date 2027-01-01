@@ -1,0 +1,15 @@
+# Run once for each catalog, before the first journal_daily run. Safe to run again.
+resources:
+  jobs:
+    journal_setup:
+      name: journal_setup
+      description: Creates the schemas, the landing volume and its folders. For the sample it also writes the invented exports.
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: data
+          default: ${var.data}
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ../notebooks/00_setup.py

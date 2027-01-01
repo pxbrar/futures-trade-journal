@@ -1,0 +1,16 @@
+# Optional. Rules that belong to an account rather than to the plan. Invented
+# values for the sample accounts. The journal only sees closed trades, so a rule
+# that a firm measures on open profit during a trade can be closer than shown.
+accounts:
+  - account: SIM-0101
+    starting_balance: 50000
+    trailing_drawdown: 2000      # the balance may not fall this far below its highest closed-trade balance
+    daily_loss_limit: 1000       # net loss allowed in one trade date
+  - account: SIM-0102
+    starting_balance: 50000
+    trailing_drawdown: 2000
+    daily_loss_limit: 1000
+  - account: SIM-0103
+    starting_balance: 50000
+    trailing_drawdown: 2000
+    daily_loss_limit: 1000

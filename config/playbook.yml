@@ -1,0 +1,18 @@
+# The plan the journal measures every position against. These are invented
+# values for the sample data. Your own plan goes in a file outside the
+# repository (see the README), and any line you leave out is simply not checked.
+name: sample plan
+target_ticks: 16                 # where the profit order sits, in ticks from the average entry
+target_tolerance_ticks: 1        # a win this close to the target still counts as "at the target"
+stop_ticks: 24                   # where the stop sits
+stop_slippage_ticks: 4           # a loss this many ticks past the stop is still "at the stop"
+max_contracts: 3                 # largest position at any moment
+entry_window:                    # new positions only between these times
+  time_zone: America/New_York
+  start: "09:30"
+  end: "11:30"
+cool_off_seconds_after_loss: 60  # wait at least this long after a losing position closes
+max_positions_per_day: 8         # per account, per trade date
+conditions:                      # what must be true in the minute before an entry, measured with the journal's own stand-ins
+  volatility_rank_below: 40      # volatility rank, 0 to 100 (see config/analysis.yml)
+  with_trend: true               # long only when the fast average is above the slow one and price is above both; short the reverse

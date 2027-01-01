@@ -1,0 +1,210 @@
+FUTURES TRADE JOURNAL, invented sample
+plan: sample plan
+
+WHAT WAS READ
+files read: 4, not a NinjaTrader export: 1
+fill rows: 555, repeated across exports: 69, changed between exports: 1
+fills used: 483, rejected: 3
+accounts: 5, instruments: MNQ MAR27, NQ MAR27
+first fill: 2026-12-01 09:31:05, last fill: 2026-12-18 15:30:00
+trade dates: 14
+
+DOES IT AGREE WITH NINJATRADER
+lots built from fills: 243, net -$1,630.10
+NinjaTrader trade rows: 279, as trades 243, rejected 2
+the same on both sides: 242, differing: 0, only in the journal: 1, only in NinjaTrader: 1
+accounts: 1 held, 4 reconciled
+left out of the results below: …0909
+exits with no entry in the data: 1, contracts still open: 3
+NinjaTrader's MAE and MFE columns: not usable, identical on 279 of 279 rows
+
+MARKET DATA
+tick files read: 3, not usable market data: 2
+tick lines used: 238734, rejected: 3
+seconds with prints: 159808, trade dates covered: 14
+fills at a price the market traded around that second: 482, outside it: 1, no market data then: 0
+
+RESULTS
+closed positions: 235, decisions: 152, copied to more than one account: 42, most accounts in one decision: 3
+positions still open: 1
+contracts: 373, before commission: -$832.00, commission: $876.90
+decisions: 152, won 82, lost 70, flat 0
+  win rate: 53.9%, with this few the true rate is plausibly between 46.0% and 61.7%
+  average win: $123.40, average loss: $168.97, win to loss: 0.73
+  win rate needed to break even at those averages: 57.8%
+  net: -$1,708.90, per decision: -$11.24, profit factor: 0.86
+  largest win: $784.00, largest loss: -$768.60, longest run of losses: 11
+positions: 235, won 137, lost 98, flat 0
+  win rate: 58.3%, with this few the true rate is plausibly between 51.9% and 64.4%
+  average win: $73.87, average loss: $120.71, win to loss: 0.61
+  win rate needed to break even at those averages: 62.0%
+  net: -$1,708.90, per position: -$7.27, profit factor: 0.86
+  largest win: $784.00, largest loss: -$256.20, longest run of losses: 18
+median seconds in a trade: 58
+average gap between copied entries, in ticks: 2.05
+
+THE PLAN
+target 16 ticks, stop 24 ticks
+win rate the plan needs to break even: 60.0% before commission, 61.6% after
+
+HOW DECISIONS ENDED
+  at the target: 70, win rate 100.0%, net $9,780.70, each $139.72
+  in profit, before the target: 12, win rate 100.0%, net $338.00, each $28.17
+  at the entry price: 1, win rate 0.0%, net -$2.70, each -$2.70
+  at a loss, before the stop: 19, win rate 0.0%, net -$1,517.40, each -$79.86
+  at the stop: 49, win rate 0.0%, net -$10,149.40, each -$207.13
+  past the stop: 1, win rate 0.0%, net -$158.10, each -$158.10
+
+BY NUMBER IN THE DAY
+  1st: 14, win rate 71.4%, net $385.80, each $27.56
+  2nd: 14, win rate 64.3%, net $903.90, each $64.56
+  3rd: 14, win rate 71.4%, net $782.00, each $55.86
+  4th or later: 110, win rate 48.2%, net -$3,780.60, each -$34.37
+
+BY HALF HOUR OF ENTRY
+  09:30: 88, win rate 52.3%, net -$2,186.60, each -$24.85
+  10:00: 50, win rate 58.0%, net $443.60, each $8.87
+  12:00: 6, win rate 0.0%, net -$1,477.20, each -$246.20
+  13:00: 4, win rate 75.0%, net $549.00, each $137.25
+  13:30: 3, win rate 100.0%, net $885.40, each $295.13
+  20:00: 1, win rate 100.0%, net $76.90, each $76.90
+
+BY DIRECTION
+  Long: 84, win rate 56.0%, net -$1,223.40, each -$14.56
+  Short: 68, win rate 51.5%, net -$485.50, each -$7.14
+
+BY SESSION
+  overnight: 1, win rate 100.0%, net $76.90, each $76.90
+  regular: 151, win rate 53.6%, net -$1,785.80, each -$11.83
+
+BY WHAT CAME BEFORE
+  first of the day: 33, win rate 60.6%, net $208.70, each $6.32
+  after a win: 63, win rate 60.3%, net -$426.60, each -$6.77
+  after a loss, waited: 37, win rate 45.9%, net $193.30, each $5.22
+  after a loss, re-entered fast: 19, win rate 36.8%, net -$1,684.30, each -$88.65
+
+BY NUMBER OF ACCOUNTS
+  1: 110, win rate 50.0%, net -$1,821.30, each -$16.56
+  2: 1, win rate 0.0%, net -$246.20, each -$246.20
+  3: 41, win rate 65.9%, net $358.60, each $8.75
+
+BY TRADE DATE
+  2026-12-01: 9, win rate 66.7%, net -$165.20, each -$18.36
+  2026-12-02: 9, win rate 77.8%, net $825.90, each $91.77
+  2026-12-03: 14, win rate 50.0%, net $38.60, each $2.76
+  2026-12-04: 14, win rate 42.9%, net -$386.10, each -$27.58
+  2026-12-07: 12, win rate 66.7%, net $843.40, each $70.28
+  2026-12-08: 17, win rate 17.6%, net -$2,336.60, each -$137.45
+  2026-12-09: 13, win rate 38.5%, net -$471.60, each -$36.28
+  2026-12-10: 9, win rate 55.6%, net $452.00, each $50.22
+  2026-12-11: 7, win rate 71.4%, net $381.10, each $54.44
+  2026-12-14: 13, win rate 30.8%, net -$2,520.50, each -$193.88
+  2026-12-15: 10, win rate 90.0%, net $685.70, each $68.57
+  2026-12-16: 9, win rate 66.7%, net -$106.00, each -$11.78
+  2026-12-17: 8, win rate 62.5%, net $1,036.60, each $129.58
+  2026-12-18: 8, win rate 75.0%, net $13.80, each $1.73
+
+PLAN RULES
+  position larger than the plan allows: 16
+  opened outside the plan's hours: 19
+  opened too soon after a loss: 26
+  more positions in a day than the plan allows: 7
+  loss went past the stop by more than the allowed slippage: 1
+
+ENTRY CONDITIONS, MEASURED FROM ONE-MINUTE BARS
+  met: 28, win rate 64.3%, net -$217.20, each -$7.76
+  not met: 123, win rate 51.2%, net -$1,568.60, each -$12.75
+  not known: 1, win rate 100.0%, net $76.90, each $76.90
+  missed, not with the trend: 84
+  missed, volatility rank at or above the plan's limit: 89
+BY TREND AT ENTRY
+  with the trend: 67, win rate 62.7%, net $1,383.40, each $20.65
+  against the trend: 56, win rate 50.0%, net -$734.40, each -$13.11
+  no clear trend: 28, win rate 39.3%, net -$2,434.80, each -$86.96
+  not known: 1, win rate 100.0%, net $76.90, each $76.90
+BY VOLATILITY RANK AT ENTRY
+  below 40: 62, win rate 50.0%, net -$2,315.10, each -$37.34
+  40 to 80: 59, win rate 52.5%, net $318.70, each $5.40
+  80 or above: 30, win rate 63.3%, net $210.60, each $7.02
+  not known: 1, win rate 100.0%, net $76.90, each $76.90
+
+HOW FAR TRADES WENT, IN TICKS, ONE ACCOUNT PER DECISION
+decisions with market data: 152 of 152
+winners: 82, median worst point against them: 3.00, median share of the best point kept: 100.0%
+  winners never more than 4 ticks against: 48
+  winners never more than 8 ticks against: 67
+  winners never more than 16 ticks against: 80
+  winners never more than 24 ticks against: 82
+  winners never more than 40 ticks against: 82
+losers: 70, median best point in their favour: 3.00
+  losers that were first ahead by half the target or more: 14
+
+THE SAME ENTRIES WITH OTHER TARGETS AND STOPS, TICKS PER CONTRACT
+decisions replayed: 152, as traded: -1.48 each, commission: 0.62 a contract
+  target 8, stop 12: target first 85, stop first 66, neither 1, target rate 55.9%, -0.70 each
+  target 8, stop 16: target first 93, stop first 58, neither 1, target rate 61.2%, -1.18 each
+  target 8, stop 24: target first 101, stop first 50, neither 1, target rate 66.4%, -2.55 each
+  target 8, stop 32: target first 108, stop first 41, neither 3, target rate 71.1%, -3.28 each
+  target 8, stop 40: target first 112, stop first 37, neither 3, target rate 73.7%, -4.17 each
+  target 8, stop 56: target first 116, stop first 31, neither 5, target rate 76.3%, -6.09 each
+  target 8, stop 70: target first 121, stop first 26, neither 5, target rate 79.6%, -6.38 each
+  target 12, stop 12: target first 72, stop first 78, neither 2, target rate 47.4%, -0.37 each
+  target 12, stop 16: target first 79, stop first 71, neither 2, target rate 52.0%, -1.13 each
+  target 12, stop 24: target first 86, stop first 64, neither 2, target rate 56.6%, -3.21 each
+  target 12, stop 32: target first 93, stop first 55, neither 4, target rate 61.2%, -4.49 each
+  target 12, stop 40: target first 98, stop first 50, neither 4, target rate 64.5%, -5.68 each
+  target 12, stop 56: target first 105, stop first 40, neither 7, target rate 69.1%, -7.44 each
+  target 12, stop 70: target first 111, stop first 34, neither 7, target rate 73.0%, -7.89 each
+  target 16, stop 12: target first 66, stop first 81, neither 5, target rate 43.4%, +0.97 each
+  target 16, stop 16: target first 72, stop first 75, neither 5, target rate 47.4%, +0.10 each
+  target 16, stop 24: target first 77, stop first 70, neither 5, target rate 50.7%, -2.53 each
+  target 16, stop 32: target first 85, stop first 60, neither 7, target rate 55.9%, -3.63 each
+  target 16, stop 40: target first 91, stop first 54, neither 7, target rate 59.9%, -4.58 each
+  target 16, stop 56: target first 100, stop first 42, neither 10, target rate 65.8%, -5.63 each
+  target 16, stop 70: target first 106, stop first 35, neither 11, target rate 69.7%, -5.60 each
+  target 20, stop 12: target first 56, stop first 89, neither 7, target rate 36.8%, +0.97 each
+  target 20, stop 16: target first 63, stop first 82, neither 7, target rate 41.4%, +0.29 each
+  target 20, stop 24: target first 70, stop first 75, neither 7, target rate 46.1%, -2.00 each
+  target 20, stop 32: target first 76, stop first 67, neither 9, target rate 50.0%, -3.83 each
+  target 20, stop 40: target first 82, stop first 61, neither 9, target rate 53.9%, -4.99 each
+  target 20, stop 56: target first 92, stop first 48, neither 12, target rate 60.5%, -6.05 each
+  target 20, stop 70: target first 98, stop first 39, neither 15, target rate 64.5%, -6.07 each
+  target 24, stop 12: target first 51, stop first 94, neither 7, target rate 33.6%, +1.26 each
+  target 24, stop 16: target first 58, stop first 87, neither 7, target rate 38.2%, +0.63 each
+  target 24, stop 24: target first 65, stop first 80, neither 7, target rate 42.8%, -1.74 each
+  target 24, stop 32: target first 70, stop first 72, neither 10, target rate 46.1%, -3.73 each
+  target 24, stop 40: target first 76, stop first 65, neither 11, target rate 50.0%, -4.65 each
+  target 24, stop 56: target first 87, stop first 50, neither 15, target rate 57.2%, -5.07 each
+  target 24, stop 70: target first 93, stop first 40, neither 19, target rate 61.2%, -4.64 each
+  target 32, stop 12: target first 43, stop first 102, neither 7, target rate 28.3%, +1.63 each
+  target 32, stop 16: target first 49, stop first 96, neither 7, target rate 32.2%, +0.84 each
+  target 32, stop 24: target first 57, stop first 88, neither 7, target rate 37.5%, -1.26 each
+  target 32, stop 32: target first 63, stop first 79, neither 10, target rate 41.4%, -2.99 each
+  target 32, stop 40: target first 70, stop first 71, neither 11, target rate 46.1%, -3.49 each
+  target 32, stop 56: target first 81, stop first 55, neither 16, target rate 53.3%, -3.59 each
+  target 32, stop 70: target first 87, stop first 45, neither 20, target rate 57.2%, -3.32 each
+
+ONE ACCOUNT TAKING EVERY DECISION ONCE, UNDER DAY RULES
+  as traded: kept 152, dropped 0, won 53.9%, net -$1,793.20
+  at most 2 decisions a day: kept 28, dropped 124, won 67.9%, net $353.90
+  at most 3 decisions a day: kept 42, dropped 110, won 69.0%, net $469.30
+  at most 5 decisions a day: kept 70, dropped 82, won 57.1%, net -$581.90
+  stop for the day after 1 loss: kept 38, dropped 114, won 63.2%, net -$57.80
+  stop for the day after 2 losses in a row: kept 85, dropped 67, won 62.4%, net $1,230.20
+  stop for the day after 3 losses in a row: kept 112, dropped 40, won 60.7%, net $1,170.70
+  stop for the day once down $200.00: kept 109, dropped 43, won 60.6%, net $1,237.50
+  stop for the day once down $400.00: kept 123, dropped 29, won 59.3%, net $380.50
+  stop for the day once down $600.00: kept 136, dropped 16, won 58.1%, net $127.50
+
+THE SAME DECISIONS DRAWN AGAIN AT RANDOM
+2000 paths of 100 decisions, drawn from 152
+result after 100 decisions: 5% of paths below -$3,294.96, half below -$1,202.75, 5% above $1,012.54
+paths that ended ahead: 18.7%
+deepest fall from a high: half of paths $1,906.75 or more, 5% of paths $3,619.70 or more
+an account that passes at $3,000.00 and fails at a $2,500.00 fall from its high: passed 0.2%, failed 26.9%, neither 73.0%
+
+ACCOUNTS, CLOSED TRADES ONLY
+  …0101: 84 positions on 14 days, net $658.50, high $1,255.70, deepest fall from a high $1,199.20, worst day -$830.30
+  …0102: 67 positions on 12 days, net -$2,329.20, high $164.00, deepest fall from a high $3,085.20, worst day -$1,974.60, rules reached: trailing_drawdown, daily_loss_limit
+  …0103: 42 positions on 7 days, net $3.10, high $410.20, deepest fall from a high $984.10, worst day -$830.30
+  …0204: 42 positions on 14 days, net -$41.30, high $76.40, deepest fall from a high $181.60, worst day -$116.90

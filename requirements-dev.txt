@@ -1,0 +1,4 @@
+# Local tests only. The jobs run on Databricks serverless compute.
+pyspark==4.3.0
+pytest>=8
+pyyaml
