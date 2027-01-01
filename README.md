@@ -28,7 +28,7 @@ The whole page, with its hover read-outs and tables: [docs/sample-report.html](d
 | My own fills | Run on my own NinjaTrader exports on 1 January 2027, on local Spark and in plain Python. Every lot matched NinjaTrader's Trades export in count, net result and commission, every account reconciled, and the two reports were identical. The numbers are private |
 | My own tick data | Not yet. The market layer has only seen the invented ticks. The tick file format is taken from NinjaTrader's support forum, not from a file of my own |
 | Load test | Run on a 2-core machine on 1 January 2027: 10 million ticks generated and written in 28 seconds, rolled up to 576,000 one-second bars in 17 seconds, and joined to the sample's 235 positions in 14 seconds. Not yet run in Databricks |
-| Run in Databricks | Not yet. The bundle, three jobs and six notebooks are written and have tests, but nothing has run in a workspace |
+| Run in Databricks | The invented sample, on 1 January 2027, in my Databricks Free Edition workspace: `journal_setup`, then all four tasks of `journal_daily`. The report it printed is the same as the one plain Python prints on a laptop on every line but the title, the two calculations agreed inside Databricks on all 230 lines, and every check that must pass did. The record is [docs/runs/databricks-sample-2027-01-01.txt](docs/runs/databricks-sample-2027-01-01.txt). My own data and the load test have not run there yet |
 
 ## Four words
 
@@ -267,7 +267,7 @@ I built this while applying for data engineering roles at a market operator. The
 | Data onboarding and automation | Three kinds of file dropped in two folders under any name. Each is recognised, loaded once and never counted twice, and the rest is a four-task job defined as code |
 | Ingestion pipelines for different kinds of data | CSV exports with a header, and headerless tick text that is far larger and is handled differently: typed on the way in, partitioned by trade date, rebuilt only where it changed |
 | Automated checks for completeness, accuracy and reliability | Row rules with the reason kept, a reconciliation against the source system's own figures, a cross-check between two sources that do not share a clock, a second independent calculation, and a checks table with severities that gates the run |
-| Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run on local Spark so far (see Status) |
+| Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run in Databricks on the sample (see Status) |
 | Code review culture | 125 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
 
 It is batch only. Nothing here is real time.
@@ -375,4 +375,4 @@ The folders `landing/` and `private/` and any file ending `.local.yml` are ignor
 
 ## How it was built
 
-I planned this project with an AI coding assistant (Claude) and approved the design. I exported my own fills and trades from NinjaTrader and described my plan and my rules. The code, the sample generator and the tests were written by the assistant, which also ran both calculations on my fills in its own workspace on 1 January 2027 and reported the results to me. Nothing has been run in Databricks yet, and no tick data of mine has been run at all.
+I planned this project with an AI coding assistant (Claude) and approved the design. I exported my own fills and trades from NinjaTrader and described my plan and my rules. The code, the sample generator and the tests were written by the assistant, which also ran both calculations on my fills in its own workspace on 1 January 2027 and reported the results to me. I ran the invented sample in Databricks myself on 1 January 2027. My own data has not run there yet, and no tick data of mine has been run at all.
