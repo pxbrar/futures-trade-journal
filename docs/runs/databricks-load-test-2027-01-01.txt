@@ -1,0 +1,40 @@
+LOAD TEST, Databricks Free Edition, 1 January 2027
+job journal_scale, run by hand, catalog journal_sample, schemas scale_*
+job run: succeeded, 2 m 11 s from start to end
+
+WHAT THE NOTEBOOK PRINTED
+contracts: MNQ 2027-03, NQ 2027-03
+trade dates: 60, prints a day for each contract: 250,000
+ticks written: 30,000,000
+one-second bars built: 3,456,000
+positions joined to the bars: 235, with market data: 234
+  fills: 43.4 s
+  ticks generated and written: 18.0 s
+  bars built: 8.4 s
+  analysis: 26.4 s
+in all: 115.3 s
+ticks a second through the bar build: 3,571,429
+
+The one position without market data is the sample's overnight trade: the invented session
+runs from 13:30 to 21:30 UTC and that trade is outside it.
+
+THE JOIN OF POSITIONS TO BARS, FROM THE PHYSICAL PLAN
+Column numbers and storage locations are left out. Nothing else is changed.
+
+PhotonBroadcastHashJoin [root, contract_month, trade_date, minute_utc], [root, contract_month, trade_date, minute_utc], Inner, BuildRight
+  left, read as it streams past:
+    PhotonScan parquet journal_sample.scale_silver.bars_1s
+      PartitionFilters: [isnotnull(trade_date), trade_date INSET 2026-12-01, 2026-12-02, 2026-12-03, 2026-1...
+  right, broadcast:
+    PhotonShuffleMapStage EXECUTOR_BROADCAST
+      PhotonGenerate explode(sequence(date_trunc(minute, opened_utc), date_trunc(minute, closed_utc), INTERVAL '01' MINUTE))
+        PhotonScan parquet journal_sample.scale_gold.positions
+
+The bars are joined on an equality, with the positions as the broadcast side, and the scan of
+the bars carries a partition filter on the trade dates the positions touch: 14 of the 60 dates
+that were generated. No sort-merge join and no nested-loop join appears anywhere in the plan.
+
+== Photon Explanation ==
+The query is fully supported by Photon.
+== Optimizer Statistics (table names per statistics state) ==
+  full    = bars_1s, market_builds, positions, positions
