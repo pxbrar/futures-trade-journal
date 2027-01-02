@@ -104,15 +104,17 @@ def monte_carlo(spark, env: Env, settings: Settings) -> DataFrame | None:
 def evaluations(spark, env: Env, settings: Settings) -> DataFrame:
     """Each account against its own evaluation rules: a profit target, a trailing drawdown, a minimum number of trading days.
 
-    The balance is walked trade by trade. A trailing drawdown is measured from the highest
-    balance so far, and a firm may count open profit in that high. So the walk is done twice:
-    on closed trades alone, and with each trade's best and worst point from the tick data,
-    valued at the whole position. The second is used only for an account whose every trade
-    has market data. Inside one trade, the worst point is set against the high before that
-    trade's own best, because which came first is not known to the second.
+    The balance is walked trade by trade, twice. On closed trades, which are facts: that walk
+    decides the status. Passing needs a day that closes at or above the target once enough
+    days have been traded, and a balance that closed a trade the whole drawdown below its high
+    first is a failure.
 
-    Passing needs a day that closes at or above the target once enough days have been traded.
-    Falling the whole drawdown first, on that day or an earlier one, is a failure.
+    A trailing drawdown may be measured from a high that includes open profit, so the second
+    walk adds each trade's best and worst point from the tick data, valued at the whole
+    position. Inside one trade the worst point is set against the high before that trade's own
+    best. This walk is an estimate and never decides the status: it gives the room there is
+    now and the closest the account came to its threshold, for an account whose every trade
+    has market data. The firm's own marking of an open trade decides what really happened.
     """
     from .analysis import EXCURSIONS  # imported here: analysis.py builds the table this reads
     from .silver import instruments_frame
@@ -156,25 +158,30 @@ def evaluations(spark, env: Env, settings: Settings) -> DataFrame:
         F.count("*").alias("days"),
         F.min(F.when((F.col("closing") - F.col("start") >= F.col("target")) & (F.col("day") >= F.col("min_days")), F.col("trade_date"))).alias("passed_on"),
     )
+    deepest_live = F.max("fall_live").over(Window.partitionBy("account"))
+    walked = walked.withColumn("_deepest_here", (F.col("fall_live") == deepest_live) & (deepest_live > 0))
     per_account = walked.groupBy("account").agg(
         F.first("all_covered").alias("all_covered"), F.first("start").alias("start"), F.first("target").alias("profit_target"), F.first("limit").alias("trailing_drawdown"),
         F.first("min_days").alias("min_trading_days"), F.sum("net").cast(money).alias("made"),
         *[F.max(f"high_{b}").alias(f"high_{b}") for b in ("closed", "live")], *[F.max(f"fall_{b}").alias(f"deepest_{b}") for b in ("closed", "live")],
-        *[F.min(F.when(F.col(f"fall_{b}") >= F.col("limit"), F.col("trade_date"))).alias(f"failed_on_{b}") for b in ("closed", "live")],
+        F.min(F.when(F.col("fall_closed") >= F.col("limit"), F.col("trade_date"))).alias("failed_on"),
+        F.min(F.when(F.col("_deepest_here"), F.col("trade_date"))).alias("deepest_live_on"),
     ).join(passed, "account")
-    live = F.col("all_covered")
-    failed_on = F.when(live, F.col("failed_on_live")).otherwise(F.col("failed_on_closed"))
-    failed = failed_on.isNotNull() & (F.col("passed_on").isNull() | (failed_on <= F.col("passed_on")))
+    # The status is from closed trades. Open profit is an estimate: it is reported beside the status and never decides it.
+    estimated = F.col("all_covered") & F.col("trailing_drawdown").isNotNull()
+    failed = F.col("failed_on").isNotNull() & (F.col("passed_on").isNull() | (F.col("failed_on") <= F.col("passed_on")))
     balance = F.col("start") + F.col("made")
     out = per_account.select(
         "account",
-        F.when(live, "live").otherwise("closed").alias("basis"),
+        F.when(F.col("all_covered"), "live").otherwise("closed").alias("basis"),
         F.when(failed, "failed").when(F.col("passed_on").isNotNull(), "passed").otherwise("open").alias("status"),
-        F.when(failed, failed_on).otherwise(F.col("passed_on")).alias("status_on"),
+        F.when(failed, F.col("failed_on")).otherwise(F.col("passed_on")).alias("status_on"),
         "made", "profit_target", "trailing_drawdown", "days", "min_trading_days",
         (F.col("trailing_drawdown") - (F.col("high_closed") - balance)).cast(money).alias("room"),
-        F.when(live, F.col("trailing_drawdown") - (F.col("high_live") - balance)).cast(money).alias("room_live"),
-        F.when(live, F.col("deepest_live")).otherwise(F.col("deepest_closed")).cast(money).alias("deepest_fall"),
+        F.col("deepest_closed").cast(money).alias("deepest_fall"),
+        F.when(estimated, F.col("trailing_drawdown") - (F.col("high_live") - balance)).cast(money).alias("room_live"),
+        F.when(estimated, F.col("trailing_drawdown") - F.col("deepest_live")).cast(money).alias("closest_live"),
+        F.when(estimated, F.col("deepest_live_on")).alias("closest_on"),
     )
     return out
 

@@ -17,8 +17,8 @@ import json
 import math
 from decimal import Decimal
 
-from .text import (AFTER_ORDER, ALIGNMENT_ORDER, CHECK_WORDS, CONDITION_WORDS, CONDITIONS_ORDER, KIND_WORDS, NUMBER_ORDER, RULE_WORDS, band_order, money, num,
-                   ordered, pct, rule_words, signed)
+from .text import (AFTER_ORDER, ALIGNMENT_ORDER, CHECK_WORDS, CONDITION_WORDS, CONDITIONS_ORDER, KIND_WORDS, NUMBER_ORDER, RULE_WORDS, band_order, by_the_tape,
+                   money, num, ordered, pct, rule_words, signed)
 
 # SVG text scales with its drawing, so one drawing cannot suit both a desktop and a phone. Every chart is
 # drawn twice, at the width it has on a wide page and at the width it has on a narrow one, and the page
@@ -329,26 +329,32 @@ def _evaluations(f: dict) -> str:
         e = a.get("evaluation")
         if not e:
             continue
-        counted = "open profit counted" if e["basis"] == "live" else "closed trades only"
         net = money(e["made"]) + ("" if e["profit_target"] is None else f" of {money(e['profit_target'])}")
         days = f"{e['days']} trading {'day' if e['days'] == 1 else 'days'}" + (f", {e['min_trading_days']} needed" if e["min_trading_days"] else "")
-        room = e["room_live"] if e["basis"] == "live" else e["room"]
         if e["status"] == "failed":
-            note = f"On {e['status_on']}. Deepest fall {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])}, {counted}."
+            note = f"On {e['status_on']}. Deepest fall on closed trades {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])}."
         elif e["status"] == "passed":
             note = f"On {e['status_on']}. Net {net}. {days[:1].upper() + days[1:]}."
         else:
-            note = f"Net {net}. {days[:1].upper() + days[1:]}." + ("" if room is None else f" {money(room)} above the threshold, {counted}.")
-        tiles.append(_tile(a["alias"], e["status"].capitalize(), note))
-        rows.append([a["alias"], e["status"].capitalize() + (f" {e['status_on']}" if e["status_on"] else ""), net, days, "n/a" if room is None else money(room), money(e["deepest_fall"]), counted.capitalize()])
+            note = f"Net {net}. {days[:1].upper() + days[1:]}."
+            if e["room"] is not None:
+                note += f" {money(e['room'])} above the threshold on closed trades" + (f", {money(e['room_live'])} with open profit counted." if e["room_live"] is not None else ".")
+        tape = by_the_tape(e)
+        tiles.append(_tile(a["alias"], e["status"].capitalize(), " ".join(x for x in (note, tape) if x)))
+        rows.append([
+            a["alias"], e["status"].capitalize() + (f" {e['status_on']}" if e["status_on"] else ""), net, days,
+            "n/a" if e["room"] is None else money(e["room"]), "n/a" if e["room_live"] is None else money(e["room_live"]),
+            "n/a" if e.get("closest_live") is None else money(e["closest_live"]), e.get("closest_on") or "n/a",
+        ])
     if not rows:
         return ""
     return (
         '<section class="card"><h2>Evaluation rules</h2>'
-        '<p class="say">Each account against its own target, trailing drawdown and minimum trading days. The drawdown is measured from the highest balance reached. '
-        "Where tick data covers every trade of an account, each trade's best open profit counts in that high. Otherwise the figures come from closed trades, and the real threshold can be closer.</p>"
+        '<p class="say">Each account against its own target, trailing drawdown and minimum trading days. A status comes from closed trades. '
+        "The drawdown is measured from the highest balance reached, and a firm may count open profit in that high. Where tick data covers every trade of an account, "
+        "the journal estimates that from the tape: the room there is now, and the closest the account came. It is an estimate, and the account's own record decides.</p>"
         f'<div class="tiles four">{"".join(tiles)}</div>'
-        + _twin(_table(["Account", "Status", "Net", "Trading days", "Above the threshold", "Deepest fall", "Counted"], rows, numeric_from=2))
+        + _twin(_table(["Account", "Status", "Net", "Trading days", "Above the threshold, closed trades", "With open profit", "Closest by the tape", "On"], rows, numeric_from=2))
         + "</section>"
     )
 

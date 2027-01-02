@@ -218,8 +218,8 @@ def facts(spark, env: Env, settings: Settings) -> dict:
         r["account"]: {
             "basis": r["basis"], "status": r["status"], "status_on": None if r["status_on"] is None else r["status_on"].isoformat(),
             "made": _dec(r["made"]), "profit_target": _dec(r["profit_target"]), "trailing_drawdown": _dec(r["trailing_drawdown"]),
-            "days": r["days"], "min_trading_days": r["min_trading_days"], "room": _dec(r["room"]), "room_live": _dec(r["room_live"]),
-            "deepest_fall": _dec(r["deepest_fall"]),
+            "days": r["days"], "min_trading_days": r["min_trading_days"], "room": _dec(r["room"]), "deepest_fall": _dec(r["deepest_fall"]),
+            "room_live": _dec(r["room_live"]), "closest_live": _dec(r["closest_live"]), "closest_on": None if r["closest_on"] is None else r["closest_on"].isoformat(),
         }
         for r in t(stats.EVALUATIONS).collect()
     }

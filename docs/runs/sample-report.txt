@@ -224,7 +224,7 @@ ACCOUNTS, CLOSED TRADES ONLY
   …0204: 42 positions on 14 days, net -$41.30, high $76.40, deepest fall from a high $181.60, worst day -$116.90
 
 EVALUATION RULES, ACCOUNT BY ACCOUNT
-open profit counts in an account's high only where tick data covers every one of its trades
-  …0101: open: net $658.50 against a target of $3,000.00, 14 trading days (5 needed), $1,402.80 above the trailing threshold on closed trades and $1,399.70 with open profit counted
-  …0102: failed on 2026-12-08: its deepest fall from a high was $3,195.20 against a limit of $2,000.00 (open profit counted)
-  …0103: open: net $3.10 against a target of $3,000.00, 7 trading days (5 needed), $1,592.90 above the trailing threshold on closed trades and $1,527.90 with open profit counted
+a status comes from closed trades. open profit is an estimate from the tick data, made where ticks cover every trade of an account
+  …0101: open: net $658.50 against a target of $3,000.00, 14 trading days (5 needed), $1,402.80 above the trailing threshold on closed trades and $1,399.70 with open profit counted. By the tape the closest it came was $707.70 above the threshold, on 2026-12-14.
+  …0102: failed on 2026-12-08: its deepest fall from a high on closed trades was $3,085.20 against a limit of $2,000.00.
+  …0103: open: net $3.10 against a target of $3,000.00, 7 trading days (5 needed), $1,592.90 above the trailing threshold on closed trades and $1,527.90 with open profit counted. By the tape the closest it came was $878.50 above the threshold, on 2026-12-15.

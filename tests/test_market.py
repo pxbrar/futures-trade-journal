@@ -162,6 +162,8 @@ def test_each_account_against_its_evaluation_rules_is_the_same_in_both(spark, sa
     assert ours == theirs and ours["SIM-0204"] is None  # SIM-0204 has no rules
     assert (ours["SIM-0102"]["status"], ours["SIM-0102"]["status_on"]) == ("failed", "2026-12-08")  # the planted losing day
     assert ours["SIM-0101"]["basis"] == "live" and ours["SIM-0101"]["room_live"] <= ours["SIM-0101"]["room"]  # open profit can only raise the high
+    # The estimate is never more generous than the closed trades: the least room by the tape is at most the limit less the deepest closed fall.
+    assert all(e["closest_live"] <= e["trailing_drawdown"] - e["deepest_fall"] for e in ours.values() if e and e["closest_live"] is not None)
     # Other rules for every account, so that each outcome is reached on both bases.
     positions, went = sample_run["python_facts"]["_positions"], sample_run["python_facts"]["_excursions"]
     seen = set()
@@ -172,8 +174,9 @@ def test_each_account_against_its_evaluation_rules_is_the_same_in_both(spark, sa
         assert set(got) == set(expected) and len(got) >= 4
         for account, e in expected.items():
             g = got[account]
-            assert (g["basis"], g["status"], None if g["status_on"] is None else g["status_on"].isoformat(), g["days"], g["min_trading_days"]) == (e["basis"], e["status"], e["status_on"], e["days"], e["min_trading_days"])
-            for k in ("made", "profit_target", "trailing_drawdown", "room", "room_live", "deepest_fall"):
+            iso = lambda d: None if d is None else d.isoformat()  # noqa: E731
+            assert (g["basis"], g["status"], iso(g["status_on"]), g["days"], g["min_trading_days"], iso(g["closest_on"])) == (e["basis"], e["status"], e["status_on"], e["days"], e["min_trading_days"], e["closest_on"])
+            for k in ("made", "profit_target", "trailing_drawdown", "room", "room_live", "deepest_fall", "closest_live"):
                 assert close(g[k], e[k]), (account, k, g[k], e[k])
             seen.add((e["basis"], e["status"]))
     assert {status for _basis, status in seen} == {"open", "passed", "failed"} and {basis for basis, _status in seen} == {"live"}  # the sample's ticks cover every trade

@@ -251,9 +251,16 @@ def test_open_profit_raises_the_high_a_trailing_drawdown_is_measured_from():
     went = rm.excursions(positions, market, s)
     assert [(went[p.key]["mfe"], went[p.key]["mae"]) for p in positions] == [(D("48"), D("4")), (D("1"), D("36"))]
     live = rm.evaluation(positions, went, s)["SIM-0101"]
-    # High: 50,000 + 12 points = 50,240. Worst point of the second trade: 50,016.90 - 9 points = 49,836.90. That is 403.10 below the high.
-    assert (live["basis"], live["status"], live["status_on"], live["deepest_fall"]) == ("live", "failed", T0.date().isoformat(), D("403.10"))
+    # High: 50,000 + 12 points = 50,240. Worst point of the second trade: 50,016.90 - 9 points = 49,836.90. That is 403.10 below the high,
+    # which is 3.10 past a limit of 400. It is an estimate, so it is reported and the status stays with the closed trades, which only fell 83.10.
+    assert (live["basis"], live["status"], live["status_on"], live["deepest_fall"]) == ("live", "open", None, D("83.10"))
+    assert (live["closest_live"], live["closest_on"]) == (D("-3.10"), T0.date().isoformat())
     assert live["room"] == D("316.90") and live["room_live"] == D("93.80")  # 400 less the fall from each high to the balance now, 49,933.80
-    # On closed trades alone the same account only ever fell 83.10.
+    # Without ticks there is no estimate at all.
     closed = rm.evaluation(positions, rm.excursions(positions, {}, s), s)["SIM-0101"]
-    assert (closed["basis"], closed["status"], closed["deepest_fall"], closed["room"], closed["room_live"]) == ("closed", "open", D("83.10"), D("316.90"), None)
+    assert (closed["basis"], closed["status"], closed["deepest_fall"], closed["room"]) == ("closed", "open", D("83.10"), D("316.90"))
+    assert (closed["room_live"], closed["closest_live"], closed["closest_on"]) == (None, None, None)
+    # A fall on closed trades is a fact and does fail the account: the same two trades against a limit of 80.
+    strict = dataclasses.replace(s, every_account={"starting_balance": 50000, "profit_target": 1000, "trailing_drawdown": 80})
+    failed = rm.evaluation(positions, went, strict)["SIM-0101"]
+    assert (failed["status"], failed["status_on"], failed["closest_live"]) == ("failed", T0.date().isoformat(), D("-323.10"))

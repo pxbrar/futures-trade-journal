@@ -110,21 +110,32 @@ def _table(title: str, rows: list[dict], words: dict | None = None, order: list[
     return lines
 
 
+def by_the_tape(e: dict) -> str:
+    """The open-profit estimate in words, or nothing when there is none. It is an estimate and it says so when it matters."""
+    if e.get("closest_live") is None or e.get("closest_on") is None or e["status"] == "failed":  # a failure on closed trades needs no estimate beside it
+        return ""
+    if e["closest_live"] > 0:
+        return f"By the tape the closest it came was {money(e['closest_live'])} above the threshold, on {e['closest_on']}."
+    return f"By the tape it was {money(-e['closest_live'])} past the threshold for a moment on {e['closest_on']}: an estimate, and the account's own record decides."
+
+
 def evaluation_line(e: dict) -> str:
-    """One account against its evaluation rules, in words. Both reports use this."""
-    counted = "open profit counted" if e["basis"] == "live" else "closed trades only"
+    """One account against its evaluation rules, in words. Both reports use this. The status is from closed trades."""
     if e["status"] == "failed":
-        return f"failed on {e['status_on']}: its deepest fall from a high was {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])} ({counted})"
-    net = f"net {money(e['made'])}" + ("" if e["profit_target"] is None else f" against a target of {money(e['profit_target'])}")
-    days = f"{e['days']} trading {'day' if e['days'] == 1 else 'days'}" + (f" ({e['min_trading_days']} needed)" if e["min_trading_days"] else "")
-    if e["status"] == "passed":
-        return f"passed on {e['status_on']}: {net}, {days}"
-    room = ""
-    if e["room"] is not None:
-        room = f", {money(e['room'])} above the trailing threshold on closed trades"
-        if e["room_live"] is not None:
-            room += f" and {money(e['room_live'])} with open profit counted"
-    return f"open: {net}, {days}{room}"
+        head = f"failed on {e['status_on']}: its deepest fall from a high on closed trades was {money(e['deepest_fall'])} against a limit of {money(e['trailing_drawdown'])}."
+    else:
+        net = f"net {money(e['made'])}" + ("" if e["profit_target"] is None else f" against a target of {money(e['profit_target'])}")
+        days = f"{e['days']} trading {'day' if e['days'] == 1 else 'days'}" + (f" ({e['min_trading_days']} needed)" if e["min_trading_days"] else "")
+        if e["status"] == "passed":
+            head = f"passed on {e['status_on']}: {net}, {days}."
+        else:
+            room = ""
+            if e["room"] is not None:
+                room = f", {money(e['room'])} above the trailing threshold on closed trades"
+                if e["room_live"] is not None:
+                    room += f" and {money(e['room_live'])} with open profit counted"
+            head = f"open: {net}, {days}{room}."
+    return " ".join(x for x in (head, by_the_tape(e)) if x)
 
 
 OUTCOME_ORDER = ["won", "lost", "flat"]
@@ -274,7 +285,7 @@ def render(f: dict, title: str = "", checks: list[dict] | None = None) -> str:
         )
     evaluated = [a for a in f["account_table"] if a.get("evaluation")]
     if evaluated:
-        lines += ["", "EVALUATION RULES, ACCOUNT BY ACCOUNT", "open profit counts in an account's high only where tick data covers every one of its trades"]
+        lines += ["", "EVALUATION RULES, ACCOUNT BY ACCOUNT", "a status comes from closed trades. open profit is an estimate from the tick data, made where ticks cover every trade of an account"]
         lines += [f"  {a['alias']}: {evaluation_line(a['evaluation'])}" for a in evaluated]
     if checks:
         lines += ["", "CHECKS"]

@@ -2,8 +2,8 @@
 # of an evaluation. Invented values for the sample accounts.
 #
 #   starting_balance    the balance on the first day in the exports
-#   trailing_drawdown   the balance may not fall this far below its highest point. Open profit counts in
-#                       that high where tick data covers every trade of the account, otherwise closed trades only
+#   trailing_drawdown   the balance may not fall this far below its highest point. Closed trades decide whether
+#                       it did. Where tick data covers every trade, open profit is estimated as well
 #   profit_target       net result that passes, on a day that closes at or above it
 #   min_trading_days    trade dates needed before a pass counts
 #   daily_loss_limit    net loss allowed in one trade date
