@@ -109,9 +109,10 @@ def instrument(text: str | None) -> tuple[str, str] | None:
 #     yyyyMMdd HHmmss fffffff;last price;bid price;ask price;volume
 #
 # with seven digits of a second, and times in UTC whatever the computer's time zone is. Both facts are from
-# NinjaTrader's support forum, not from the help guide, which describes the import format.
+# NinjaTrader's support forum, and both held on a real export: its first print was at 23:00:00, the Sunday open.
 
-MARKET_NAME = re.compile(r"^(?P<instrument>[A-Za-z0-9]+ (?:\d{2}-\d{2}|[A-Za-z]{3}\d{2}))\.(?P<kind>Last|Bid|Ask)(?P<rest>.*)\.txt$", re.IGNORECASE)
+# An upload can turn the space and the dot into underscores, so 'NQ_03-27_Last.txt' is read as the same file.
+MARKET_NAME = re.compile(r"^(?P<instrument>[A-Za-z0-9]+[ _](?:\d{2}-\d{2}|[A-Za-z]{3}\d{2}))[._](?P<kind>Last|Bid|Ask)(?P<rest>.*)\.txt$", re.IGNORECASE)
 TICK_LINE = r"^(\d{8}) (\d{6}) (\d{7});(\d+(?:\.\d+)?);(\d+(?:\.\d+)?);(\d+(?:\.\d+)?);(\d+)$"
 _TICK = re.compile(TICK_LINE)
 
@@ -119,7 +120,7 @@ _TICK = re.compile(TICK_LINE)
 def market_file(name: str) -> tuple[str, str, str] | None:
     """'NQ 03-27.Last.txt' -> ('last', 'NQ', '2027-03'). None when the name is not a NinjaTrader market data file."""
     match = MARKET_NAME.match(name)
-    parsed = instrument(match.group("instrument")) if match else None
+    parsed = instrument(match.group("instrument").replace("_", " ")) if match else None
     return (match.group("kind").lower(), parsed[0], parsed[1]) if parsed else None
 
 

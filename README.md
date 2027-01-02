@@ -22,11 +22,11 @@ The whole page, with its hover read-outs and tables: [docs/sample-report.html](d
 
 | | |
 |---|---|
-| Tests | 125 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
+| Tests | 126 pass on my machine (Spark 4.3, Python 3.13) and in GitHub Actions on every push (Python 3.12, Java 17). The plain-Python tests also pass on Python 3.11 |
 | Sample | An invented market of 239,000 ticks and the invented trading done in it, in NinjaTrader's real file layouts, with awkward cases planted on purpose in both |
 | Two calculations | On the sample the Spark report and the plain-Python report are the same on all 230 lines, and every one-second bar, lot, position, decision, excursion, replay cell and Monte Carlo figure is the same |
 | My own fills | Run on my own NinjaTrader exports on 1 January 2027, on local Spark and in plain Python. Every lot matched NinjaTrader's Trades export in count, net result and commission, every account reconciled, and the two reports were identical. The numbers are private |
-| My own tick data | Not yet. The market layer has only seen the invented ticks. The tick file format is taken from NinjaTrader's support forum, not from a file of my own |
+| My own tick data | Run on my own NinjaTrader tick export on 1 January 2027, on local Spark and in plain Python: 5.7 million prints, none rejected. All but a handful of fills were inside the prints within two seconds of them, which also confirms the time zone of the exports, every position had market data, every check passed and the two reports were identical. The numbers are private |
 | Load test | Run twice in my Databricks Free Edition workspace on 1 January 2027. At 200 million ticks: generated and written in 69 seconds, rolled up to 14.4 million one-second bars in 21 seconds, and joined to the sample's 235 positions in 22 seconds. At 30 million ticks that join took 26 seconds: it reads only the trade dates the positions touch, so a longer history does not slow it. The physical plan shows a broadcast hash join on an equality and a partition filter on the trade dates, as the tests require locally. The record is [docs/runs/databricks-load-test-2027-01-01.txt](docs/runs/databricks-load-test-2027-01-01.txt) |
 | Run in Databricks | The invented sample, on 1 January 2027, in my Databricks Free Edition workspace: `journal_setup`, then all four tasks of `journal_daily`. The report it printed is the same as the one plain Python prints on a laptop on every line but the title, the two calculations agreed inside Databricks on all 230 lines, and every check that must pass did. The record is [docs/runs/databricks-sample-2027-01-01.txt](docs/runs/databricks-sample-2027-01-01.txt). My own data has not run there yet |
 
@@ -268,13 +268,13 @@ I built this while applying for data engineering roles at a market operator. The
 | Ingestion pipelines for different kinds of data | CSV exports with a header, and headerless tick text that is far larger and is handled differently: typed on the way in, partitioned by trade date, rebuilt only where it changed |
 | Automated checks for completeness, accuracy and reliability | Row rules with the reason kept, a reconciliation against the source system's own figures, a cross-check between two sources that do not share a clock, a second independent calculation, and a checks table with severities that gates the run |
 | Distributed batch processing in the cloud | PySpark and Spark SQL written for Databricks serverless compute, Unity Catalog tables, views and a volume, a Declarative Automation Bundle. Run in Databricks on the sample (see Status) |
-| Code review culture | 125 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
+| Code review culture | 126 tests, a workflow on every push, and [docs/decisions.md](docs/decisions.md): what was decided, why, and what would change it |
 
 It is batch only. Nothing here is real time.
 
 ## What the tests check
 
-- **Reading the files** (`test_exports.py`): the two real header lines, money in three notations, every named time format, contract names in both forms, the trade date at the roll and over a weekend.
+- **Reading the files** (`test_exports.py`): the two real header lines, a tick file known by its name even when an upload has changed its spaces and dots, money in three notations, every named time format, contract names in both forms, the trade date at the roll and over a weekend.
 - **Plain Python by hand** (`test_reference.py`, `test_reference_market.py`): small examples worked out on paper for lots, commission, break-even, ticks rolled up to seconds, excursions, the replay (touch against through, target and stop in one second), trend and volatility rank, day rules, Monte Carlo draws, the Wilson interval, and an evaluation passed, failed and left open, with and without open profit.
 - **Window functions against the queue** (`test_book_math.py`): random fills, six seeds.
 - **The whole job on the sample** (`test_pipeline.py`): every planted case, the same answer from both calculations, a second run that adds nothing, exports arriving one run at a time, a run with no Trades export, and a tampered Trades file that must fail the gate.
@@ -306,7 +306,7 @@ src/journal/
 notebooks/       00_setup, 01_fills, 02_ticks, 03_analysis, 04_report, 05_scale
 resources/       journal_setup, journal_daily and journal_scale, as code
 scripts/         check_local.py (no Spark), run_local.py (local Spark)
-tests/           125 tests
+tests/           126 tests
 docs/            decisions.md, the sample report, run records
 ```
 
@@ -375,4 +375,4 @@ The folders `landing/` and `private/` and any file ending `.local.yml` are ignor
 
 ## How it was built
 
-I planned this project with an AI coding assistant (Claude) and approved the design. I exported my own fills and trades from NinjaTrader and described my plan and my rules. The code, the sample generator and the tests were written by the assistant, which also ran both calculations on my fills in its own workspace on 1 January 2027 and reported the results to me. I ran the invented sample in Databricks myself on 1 January 2027. My own data has not run there yet, and no tick data of mine has been run at all.
+I planned this project with an AI coding assistant (Claude) and approved the design. I exported my own fills and trades from NinjaTrader and described my plan and my rules. The code, the sample generator and the tests were written by the assistant, which also ran both calculations on my fills in its own workspace on 1 January 2027 and reported the results to me. It ran my tick export the same way once I had exported it. I ran the invented sample and the load test in Databricks myself on 1 January 2027. My own data has not run in Databricks yet.

@@ -99,3 +99,12 @@ def test_trade_date_session_and_half_hour():
     assert s.session(utc(2026, 12, 16, 16, 0, 0)) == "overnight"
     assert s.half_hour(utc(2026, 12, 16, 9, 34, 2)) == "09:30" and s.half_hour(utc(2026, 12, 16, 10, 29, 59)) == "10:00"
     assert settings.alias("SIM-0101") == "…0101"
+
+
+
+def test_a_tick_file_is_known_by_its_name():
+    assert exports.market_file("NQ 03-27.Last.txt") == ("last", "NQ", "2027-03")
+    assert exports.market_file("NQ 03-27.Last 2026-12-18.txt") == ("last", "NQ", "2027-03")  # a second export of the same contract
+    assert exports.market_file("MNQ MAR27.Bid.txt") == ("bid", "MNQ", "2027-03")
+    assert exports.market_file("NQ_03-27_Last.txt") == ("last", "NQ", "2027-03")  # the space and the dot turned into underscores on the way
+    assert exports.market_file("notes.txt") is None and exports.market_file("NQ 03-27.Volume.txt") is None and exports.market_file("NQ0327Last.txt") is None
